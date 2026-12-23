@@ -7,10 +7,40 @@
   {% if let Some(message) = error %}
   <p class="error">{{ message }}</p>
   {% endif %}
-  <form method="post" action="/brands" enctype="multipart/form-data">
+  <details class="edit-panel">
+    <summary>有名ブランドから選ぶ（任意）</summary>
+    <p class="dropzone-label">選択すると下のブランド名・主な種別に自動入力されます。</p>
+    <div class="brand-template-group">
+      <p class="card-meta">ノンニコチン</p>
+      <div class="tag-toggle">
+        {% for b in brand_templates_non_nicotine %}
+        <button type="button" class="brand-template-btn" data-name="{{ b }}" data-kind="non_nicotine">{{ b }}</button>
+        {% endfor %}
+      </div>
+      <p class="card-meta">ブロンド</p>
+      <div class="tag-toggle">
+        {% for b in brand_templates_blonde %}
+        <button type="button" class="brand-template-btn" data-name="{{ b }}" data-kind="blonde">{{ b }}</button>
+        {% endfor %}
+      </div>
+      <p class="card-meta">ダーク</p>
+      <div class="tag-toggle">
+        {% for b in brand_templates_dark %}
+        <button type="button" class="brand-template-btn" data-name="{{ b }}" data-kind="dark">{{ b }}</button>
+        {% endfor %}
+      </div>
+      <p class="card-meta">シガー</p>
+      <div class="tag-toggle">
+        {% for b in brand_templates_cigar %}
+        <button type="button" class="brand-template-btn" data-name="{{ b }}" data-kind="cigar">{{ b }}</button>
+        {% endfor %}
+      </div>
+    </div>
+  </details>
+  <form method="post" action="/brands" enctype="multipart/form-data" id="brand-new-form">
     <label>
       ブランド名
-      <input type="text" name="name" value="{{ name }}" required autofocus>
+      <input type="text" name="name" id="brand-name-input" value="{{ name }}" required autofocus>
     </label>
     <label>
       よみがな（任意、検索に使われます）
@@ -19,6 +49,17 @@
     <label>
       地域（任意）
       <input type="text" name="region" value="{{ region }}" placeholder="例: 中東">
+    </label>
+    <label>主な種別（任意）</label>
+    <div class="kind-toggle">
+      {% for opt in kind_options %}
+      <input type="radio" id="brand-kind-{{ opt.value }}" name="primary_kind" value="{{ opt.value }}" {% if opt.selected %}checked{% endif %}>
+      <label for="brand-kind-{{ opt.value }}">{{ opt.label }}</label>
+      {% endfor %}
+    </div>
+    <label>
+      概要・説明（任意）
+      <textarea name="description">{{ description }}</textarea>
     </label>
     <label>
       ロゴ画像（任意、JPEG/PNG/WebP、5MBまで。ドラッグ&ドロップも可）
@@ -31,4 +72,13 @@
     <button type="submit">追加する</button>
   </form>
 </section>
+<script>
+  document.querySelectorAll('.brand-template-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.getElementById('brand-name-input').value = btn.dataset.name;
+      const radio = document.getElementById('brand-kind-' + btn.dataset.kind);
+      if (radio) radio.checked = true;
+    });
+  });
+</script>
 {% endblock %}

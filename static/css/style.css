@@ -581,6 +581,25 @@ main {
   color: #fff;
   border-color: var(--accent);
 }
+.brand-template-group {
+  margin-top: 0.5rem;
+}
+.brand-template-btn {
+  padding: 0.3rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card-bg);
+  color: var(--fg);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.85rem;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.brand-template-btn:hover {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
 .selected-brand {
   display: flex;
   align-items: center;

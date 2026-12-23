@@ -138,4 +138,15 @@ pub struct Brand {
     pub logo_image_path: Option<String>,
     pub region: Option<String>,
     pub reading: Option<String>,
+    pub primary_kind: Option<String>,
+    pub description: Option<String>,
+}
+
+impl Brand {
+    pub fn primary_kind_label(&self) -> Option<&'static str> {
+        self.primary_kind
+            .as_deref()
+            .and_then(FlavorKind::from_str_opt)
+            .map(|k| k.label_ja())
+    }
 }

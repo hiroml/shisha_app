@@ -742,6 +742,7 @@ struct FlavorEditRow {
     name: String,
     box_image_path: Option<String>,
     reading: Option<String>,
+    flavor_kind: String,
 }
 
 #[derive(Template)]
@@ -752,6 +753,8 @@ struct FlavorEditTemplate {
     name: String,
     box_image_path: Option<String>,
     reading: Option<String>,
+    kind_options: Vec<KindFormOption>,
+    taste_tag_options: Vec<TasteTagOption>,
 }
 
 async fn edit_form(
@@ -760,7 +763,7 @@ async fn edit_form(
     Path(id): Path<i64>,
 ) -> impl IntoResponse {
     let flavor = sqlx::query_as::<_, FlavorEditRow>(
-        "SELECT id, owner_user_id, name, box_image_path, reading FROM flavors WHERE id = ?",
+        "SELECT id, owner_user_id, name, box_image_path, reading, flavor_kind FROM flavors WHERE id = ?",
     )
     .bind(id)
     .fetch_optional(&state.db)
@@ -775,12 +778,25 @@ async fn edit_form(
         return Redirect::to(&format!("/flavors/{id}")).into_response();
     }
 
+    let selected_tags: Vec<String> = sqlx::query_as::<_, (String,)>(
+        "SELECT taste_tag FROM flavor_taste_tags WHERE flavor_id = ?",
+    )
+    .bind(id)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default()
+    .into_iter()
+    .map(|(t,)| t)
+    .collect();
+
     FlavorEditTemplate {
         display_name: current_user.display_name,
         id: flavor.id,
         name: flavor.name,
         box_image_path: flavor.box_image_path,
         reading: flavor.reading,
+        kind_options: kind_form_options(&flavor.flavor_kind),
+        taste_tag_options: taste_tag_options(&selected_tags),
     }
     .into_response()
 }
@@ -795,7 +811,10 @@ async fn update_details(
         return Redirect::to("/flavors");
     }
 
+    let mut name = String::new();
     let mut reading = String::new();
+    let mut flavor_kind = String::new();
+    let mut taste_tags: Vec<String> = Vec::new();
     let mut remove_image = false;
     let mut new_image_path: Option<String> = None;
 
@@ -806,7 +825,14 @@ async fn update_details(
             Err(_) => break,
         };
         match field.name() {
+            Some("name") => name = field.text().await.unwrap_or_default(),
             Some("reading") => reading = field.text().await.unwrap_or_default(),
+            Some("flavor_kind") => flavor_kind = field.text().await.unwrap_or_default(),
+            Some("taste_tags") => {
+                if let Ok(text) = field.text().await {
+                    taste_tags.push(text);
+                }
+            }
             Some("remove_image") => remove_image = true,
             Some("box_image") => {
                 match save_uploaded_image(field, &state.upload_dir, "flavors").await {
@@ -829,12 +855,36 @@ async fn update_details(
         .await;
     }
 
-    let _ =
-        sqlx::query("UPDATE flavors SET reading = ?, updated_at = datetime('now') WHERE id = ?")
+    let name_trimmed = name.trim();
+    if !name_trimmed.is_empty() {
+        if let Some(kind) = FlavorKind::from_str_opt(flavor_kind.trim()) {
+            let _ = sqlx::query(
+                "UPDATE flavors SET name = ?, reading = ?, flavor_kind = ?, updated_at = datetime('now') WHERE id = ?",
+            )
+            .bind(name_trimmed)
             .bind(none_if_empty(&reading))
+            .bind(kind.as_str())
             .bind(id)
             .execute(&state.db)
             .await;
+
+            let _ = sqlx::query("DELETE FROM flavor_taste_tags WHERE flavor_id = ?")
+                .bind(id)
+                .execute(&state.db)
+                .await;
+            for tag in &taste_tags {
+                if let Some(tag) = TasteTag::from_str_opt(tag) {
+                    let _ = sqlx::query(
+                        "INSERT OR IGNORE INTO flavor_taste_tags (flavor_id, taste_tag) VALUES (?, ?)",
+                    )
+                    .bind(id)
+                    .bind(tag.as_str())
+                    .execute(&state.db)
+                    .await;
+                }
+            }
+        }
+    }
 
     Redirect::to(&format!("/flavors/{id}?tab=info"))
 }

@@ -9,12 +9,27 @@
   {% endif %}
   <form method="post" action="/brands/{{ brand.id }}/edit" enctype="multipart/form-data">
     <label>
+      ブランド名
+      <input type="text" name="name" value="{{ brand.name }}" required>
+    </label>
+    <label>
       よみがな
       <input type="text" name="reading" value="{% if let Some(r) = brand.reading %}{{ r }}{% endif %}">
     </label>
     <label>
       地域
       <input type="text" name="region" value="{% if let Some(r) = brand.region %}{{ r }}{% endif %}">
+    </label>
+    <label>主な種別</label>
+    <div class="kind-toggle">
+      {% for opt in kind_options %}
+      <input type="radio" id="brand-kind-{{ opt.value }}" name="primary_kind" value="{{ opt.value }}" {% if opt.selected %}checked{% endif %}>
+      <label for="brand-kind-{{ opt.value }}">{{ opt.label }}</label>
+      {% endfor %}
+    </div>
+    <label>
+      概要・説明
+      <textarea name="description">{% if let Some(d) = brand.description %}{{ d }}{% endif %}</textarea>
     </label>
     <label>
       ロゴ画像を変更（任意、ドラッグ&ドロップも可）

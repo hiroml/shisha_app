@@ -9,9 +9,27 @@
   {% endif %}
   <form method="post" action="/flavors/{{ id }}/edit" enctype="multipart/form-data">
     <label>
+      フレーバー名
+      <input type="text" name="name" value="{{ name }}" required>
+    </label>
+    <label>
       よみがな
       <input type="text" name="reading" value="{% if let Some(r) = reading %}{{ r }}{% endif %}">
     </label>
+    <label>種類</label>
+    <div class="kind-toggle">
+      {% for opt in kind_options %}
+      <input type="radio" id="kind-{{ opt.value }}" name="flavor_kind" value="{{ opt.value }}" {% if opt.selected %}checked{% endif %} required>
+      <label for="kind-{{ opt.value }}">{{ opt.label }}</label>
+      {% endfor %}
+    </div>
+    <label>味の系統（複数選択可）</label>
+    <div class="tag-toggle">
+      {% for opt in taste_tag_options %}
+      <input type="checkbox" id="tag-{{ opt.value }}" name="taste_tags" value="{{ opt.value }}" {% if opt.selected %}checked{% endif %}>
+      <label for="tag-{{ opt.value }}">{{ opt.label }}</label>
+      {% endfor %}
+    </div>
     <label>
       画像を変更（任意、ドラッグ&ドロップも可）
       <span class="dropzone" data-dropzone="box-image-edit-input">

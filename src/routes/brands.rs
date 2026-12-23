@@ -1,6 +1,6 @@
 use crate::auth::CurrentUser;
 use crate::image_upload::save_uploaded_image;
-use crate::models::{none_if_empty, Brand};
+use crate::models::{none_if_empty, Brand, FlavorKind};
 use crate::state::AppState;
 use askama::Template;
 use askama_axum::IntoResponse;
@@ -54,7 +54,7 @@ async fn list(
     let region_like = format!("%{region_trim}%");
 
     let brands = sqlx::query_as::<_, Brand>(
-        "SELECT id, owner_user_id, name, logo_image_path, region, reading FROM brands
+        "SELECT id, owner_user_id, name, logo_image_path, region, reading, primary_kind, description FROM brands
          WHERE owner_user_id = ?
            AND (? = '' OR name LIKE ? OR reading LIKE ?)
            AND (? = '' OR region LIKE ?)
@@ -92,6 +92,45 @@ async fn list(
     }
 }
 
+struct BrandKindOption {
+    value: &'static str,
+    label: &'static str,
+    selected: bool,
+}
+
+fn brand_kind_options(selected_kind: &str) -> Vec<BrandKindOption> {
+    FlavorKind::all()
+        .into_iter()
+        .map(|k| BrandKindOption {
+            value: k.as_str(),
+            label: k.label_ja(),
+            selected: selected_kind == k.as_str(),
+        })
+        .collect()
+}
+
+const BRAND_TEMPLATES_NON_NICOTINE: [&str; 4] = ["korodo", "Chabacco", "starline", "tombacco"];
+const BRAND_TEMPLATES_BLONDE: [&str; 16] = [
+    "Al Fakher",
+    "Mazaya",
+    "Al Waha",
+    "Afzal",
+    "Starbuzz",
+    "Fumari",
+    "Social Smoke",
+    "dozaj",
+    "debaj",
+    "oduman",
+    "Golden Layalina",
+    "khaleej",
+    "royal smokin",
+    "alfakhama",
+    "LIRRA",
+    "MARAKI",
+];
+const BRAND_TEMPLATES_DARK: [&str; 5] = ["DARKSIDE", "DOZAJ BLACK", "KISMET", "MEZZA", "DEUS"];
+const BRAND_TEMPLATES_CIGAR: [&str; 2] = ["KRAKEN", "Bonche"];
+
 #[derive(Template)]
 #[template(path = "brand_new.html")]
 struct BrandNewTemplate {
@@ -100,6 +139,12 @@ struct BrandNewTemplate {
     name: String,
     region: String,
     reading: String,
+    description: String,
+    kind_options: Vec<BrandKindOption>,
+    brand_templates_non_nicotine: &'static [&'static str],
+    brand_templates_blonde: &'static [&'static str],
+    brand_templates_dark: &'static [&'static str],
+    brand_templates_cigar: &'static [&'static str],
 }
 
 async fn new_form(current_user: CurrentUser) -> impl IntoResponse {
@@ -109,6 +154,12 @@ async fn new_form(current_user: CurrentUser) -> impl IntoResponse {
         name: String::new(),
         region: String::new(),
         reading: String::new(),
+        description: String::new(),
+        kind_options: brand_kind_options(""),
+        brand_templates_non_nicotine: &BRAND_TEMPLATES_NON_NICOTINE,
+        brand_templates_blonde: &BRAND_TEMPLATES_BLONDE,
+        brand_templates_dark: &BRAND_TEMPLATES_DARK,
+        brand_templates_cigar: &BRAND_TEMPLATES_CIGAR,
     }
 }
 
@@ -120,6 +171,8 @@ async fn create(
     let mut name = String::new();
     let mut region = String::new();
     let mut reading = String::new();
+    let mut description = String::new();
+    let mut primary_kind = String::new();
     let mut logo_path: Option<String> = None;
     let mut upload_error: Option<String> = None;
 
@@ -139,6 +192,12 @@ async fn create(
             Some("reading") => {
                 reading = field.text().await.unwrap_or_default();
             }
+            Some("description") => {
+                description = field.text().await.unwrap_or_default();
+            }
+            Some("primary_kind") => {
+                primary_kind = field.text().await.unwrap_or_default();
+            }
             Some("logo") => match save_uploaded_image(field, &state.upload_dir, "brands").await {
                 Ok(Some(uploaded)) => logo_path = Some(uploaded.relative_path),
                 Ok(None) => {}
@@ -151,48 +210,62 @@ async fn create(
     let name = name.trim().to_string();
     let region_opt = none_if_empty(&region);
     let reading_opt = none_if_empty(&reading);
+    let description_opt = none_if_empty(&description);
+    let primary_kind_opt = FlavorKind::from_str_opt(primary_kind.trim()).map(|k| k.as_str());
+
+    let make_error_template =
+        |error: String, name: String, region: String, reading: String, description: String| {
+            BrandNewTemplate {
+                display_name: current_user.display_name.clone(),
+                error: Some(error),
+                kind_options: brand_kind_options(&primary_kind),
+                name,
+                region,
+                reading,
+                description,
+                brand_templates_non_nicotine: &BRAND_TEMPLATES_NON_NICOTINE,
+                brand_templates_blonde: &BRAND_TEMPLATES_BLONDE,
+                brand_templates_dark: &BRAND_TEMPLATES_DARK,
+                brand_templates_cigar: &BRAND_TEMPLATES_CIGAR,
+            }
+        };
 
     if name.is_empty() {
-        return BrandNewTemplate {
-            display_name: current_user.display_name,
-            error: Some("ブランド名を入力してください。".to_string()),
+        return make_error_template(
+            "ブランド名を入力してください。".to_string(),
             name,
             region,
             reading,
-        }
+            description,
+        )
         .into_response();
     }
     if let Some(e) = upload_error {
-        return BrandNewTemplate {
-            display_name: current_user.display_name,
-            error: Some(e),
-            name,
-            region,
-            reading,
-        }
-        .into_response();
+        return make_error_template(e, name, region, reading, description).into_response();
     }
 
     let result = sqlx::query(
-        "INSERT INTO brands (owner_user_id, name, logo_image_path, region, reading) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO brands (owner_user_id, name, logo_image_path, region, reading, primary_kind, description) VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(current_user.id)
     .bind(&name)
     .bind(&logo_path)
     .bind(&region_opt)
     .bind(&reading_opt)
+    .bind(primary_kind_opt)
+    .bind(&description_opt)
     .execute(&state.db)
     .await;
 
     match result {
         Ok(res) => Redirect::to(&format!("/brands/{}", res.last_insert_rowid())).into_response(),
-        Err(_) => BrandNewTemplate {
-            display_name: current_user.display_name,
-            error: Some("そのブランド名は既に登録されています。".to_string()),
+        Err(_) => make_error_template(
+            "そのブランド名は既に登録されています。".to_string(),
             name,
             region,
             reading,
-        }
+            description,
+        )
         .into_response(),
     }
 }
@@ -237,7 +310,7 @@ async fn show(
     Path(id): Path<i64>,
 ) -> impl IntoResponse {
     let brand = sqlx::query_as::<_, Brand>(
-        "SELECT id, owner_user_id, name, logo_image_path, region, reading FROM brands WHERE id = ?",
+        "SELECT id, owner_user_id, name, logo_image_path, region, reading, primary_kind, description FROM brands WHERE id = ?",
     )
     .bind(id)
     .fetch_optional(&state.db)
@@ -273,6 +346,7 @@ async fn show(
 struct BrandEditTemplate {
     display_name: String,
     brand: Brand,
+    kind_options: Vec<BrandKindOption>,
 }
 
 async fn edit_form(
@@ -281,7 +355,7 @@ async fn edit_form(
     Path(id): Path<i64>,
 ) -> impl IntoResponse {
     let brand = sqlx::query_as::<_, Brand>(
-        "SELECT id, owner_user_id, name, logo_image_path, region, reading FROM brands WHERE id = ?",
+        "SELECT id, owner_user_id, name, logo_image_path, region, reading, primary_kind, description FROM brands WHERE id = ?",
     )
     .bind(id)
     .fetch_optional(&state.db)
@@ -296,9 +370,11 @@ async fn edit_form(
         return Redirect::to(&format!("/brands/{id}")).into_response();
     }
 
+    let kind_options = brand_kind_options(brand.primary_kind.as_deref().unwrap_or(""));
     BrandEditTemplate {
         display_name: current_user.display_name,
         brand,
+        kind_options,
     }
     .into_response()
 }
@@ -319,8 +395,11 @@ async fn update(
         return Redirect::to("/brands");
     }
 
+    let mut name = String::new();
     let mut region = String::new();
     let mut reading = String::new();
+    let mut description = String::new();
+    let mut primary_kind = String::new();
     let mut remove_logo = false;
     let mut new_logo_path: Option<String> = None;
 
@@ -331,8 +410,11 @@ async fn update(
             Err(_) => break,
         };
         match field.name() {
+            Some("name") => name = field.text().await.unwrap_or_default(),
             Some("region") => region = field.text().await.unwrap_or_default(),
             Some("reading") => reading = field.text().await.unwrap_or_default(),
+            Some("description") => description = field.text().await.unwrap_or_default(),
+            Some("primary_kind") => primary_kind = field.text().await.unwrap_or_default(),
             Some("remove_logo") => remove_logo = true,
             Some("logo") => match save_uploaded_image(field, &state.upload_dir, "brands").await {
                 Ok(Some(uploaded)) => new_logo_path = Some(uploaded.relative_path),
@@ -353,14 +435,21 @@ async fn update(
         .await;
     }
 
-    let _ = sqlx::query(
-        "UPDATE brands SET region = ?, reading = ?, updated_at = datetime('now') WHERE id = ?",
-    )
-    .bind(none_if_empty(&region))
-    .bind(none_if_empty(&reading))
-    .bind(id)
-    .execute(&state.db)
-    .await;
+    let name_trimmed = name.trim();
+    let primary_kind_opt = FlavorKind::from_str_opt(primary_kind.trim()).map(|k| k.as_str());
+    if !name_trimmed.is_empty() {
+        let _ = sqlx::query(
+            "UPDATE brands SET name = ?, region = ?, reading = ?, description = ?, primary_kind = ?, updated_at = datetime('now') WHERE id = ?",
+        )
+        .bind(name_trimmed)
+        .bind(none_if_empty(&region))
+        .bind(none_if_empty(&reading))
+        .bind(none_if_empty(&description))
+        .bind(primary_kind_opt)
+        .bind(id)
+        .execute(&state.db)
+        .await;
+    }
 
     Redirect::to(&format!("/brands/{id}"))
 }

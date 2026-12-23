@@ -18,6 +18,12 @@
   {% if let Some(region) = brand.region %}
   <p>地域: {{ region }}</p>
   {% endif %}
+  {% if let Some(kind_label) = brand.primary_kind_label() %}
+  <p>主な種別: {{ kind_label }}</p>
+  {% endif %}
+  {% if let Some(description) = brand.description %}
+  <p class="profile-bio">{{ description }}</p>
+  {% endif %}
 
   <h3>フレーバー</h3>
   <div class="card-grid">
