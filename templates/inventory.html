@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}在庫管理{% endblock %}
+{% block nav %}{% include "_nav.html" %}{% endblock %}
+{% block content %}
+<section>
+  <div class="page-header">
+    {% if let Some(owner) = owner_display_name %}
+    <h2>{{ owner }} さんの在庫管理</h2>
+    {% else %}
+    <h2>在庫管理</h2>
+    {% endif %}
+  </div>
+  <form class="filter-bar" method="get" action="/inventory">
+    {% if owner_display_name.is_some() %}
+    <input type="hidden" name="user_id" value="{{ target_user_id }}">
+    {% endif %}
+    <label>
+      フリーワード
+      <input type="text" name="q" value="{{ q }}" placeholder="フレーバー名・ブランド名・メモ">
+    </label>
+    <label>
+      種類
+      <select name="kind">
+        <option value="">すべて</option>
+        {% for opt in kind_options %}
+        <option value="{{ opt.value }}" {% if opt.selected %}selected{% endif %}>{{ opt.label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      ブランド
+      <select name="brand_id">
+        <option value="">すべて</option>
+        {% for opt in brand_options %}
+        <option value="{{ opt.id }}" {% if opt.selected %}selected{% endif %}>{{ opt.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button class="button" type="submit">検索</button>
+  </form>
+
+  <div class="table-scroll">
+    <table class="inventory-table">
+      <thead>
+        <tr>
+          {% for link in sort_links %}
+          <th><a href="{{ link.href }}" class="{% if link.active %}active{% endif %}">{{ link.label }}</a></th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr>
+          <td><a href="/flavors/{{ row.id }}">{{ row.name }}</a></td>
+          <td>{{ row.brand_name }}</td>
+          <td>{{ row.kind_label() }}</td>
+          <td>
+            <div class="battery battery--{{ row.remaining_band() }}">
+              <div class="battery-fill" style="width: {{ row.remaining_percent_rounded() }}%"></div>
+            </div>
+            {{ row.remaining_percent_rounded() }}%
+          </td>
+          <td>
+            {% if let Some(avg) = row.avg_rating %}{{ "{:.1}"|format(avg) }}{% else %}-{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+        {% if rows.is_empty() %}
+        <tr><td colspan="5">該当するフレーバーがありません。</td></tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

@@ -533,6 +533,34 @@ main {
   margin: 0.5rem 0 1rem;
   border: 1px solid var(--border);
 }
+.table-scroll {
+  overflow-x: auto;
+}
+.inventory-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 600px;
+}
+.inventory-table th,
+.inventory-table td {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+.inventory-table th a {
+  color: var(--fg);
+  text-decoration: none;
+}
+.inventory-table th a.active {
+  color: var(--accent);
+  font-weight: bold;
+}
+.inventory-table .battery {
+  display: inline-block;
+  width: 80px;
+  vertical-align: middle;
+  margin-right: 0.4rem;
+}
 .comments {
   margin-bottom: 1rem;
 }

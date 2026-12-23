@@ -4,5 +4,6 @@ pub mod brands;
 pub mod flavors;
 pub mod health;
 pub mod home;
+pub mod inventory;
 pub mod mixes;
 pub mod users;
