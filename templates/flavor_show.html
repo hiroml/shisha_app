@@ -16,81 +16,81 @@
   <img class="detail-image" src="/uploads/{{ path }}" alt="{{ name }}">
   {% endif %}
 
-  <nav class="tabs">
+  <nav class="tabs" data-slide="#flavor-tab-track">
     <a href="/flavors/{{ id }}?tab=info" class="{% if tab_info %}active{% endif %}">基本情報</a>
     <a href="/flavors/{{ id }}?tab=rating" class="{% if tab_rating %}active{% endif %}">評価・メモ</a>
     <a href="/flavors/{{ id }}?tab=mix" class="{% if tab_mix %}active{% endif %}">ミックス</a>
   </nav>
 
-  {% if tab_info %}
-  <div class="tab-panel">
-    <p>種類: {{ kind_label }}</p>
-    {% if let Some(r) = reading %}
-    <p>よみがな: {{ r }}</p>
-    {% endif %}
-    <p>味の系統:
-      {% for label in taste_tag_labels %}{{ label }}{% if !loop.last %}, {% endif %}{% endfor %}
-      {% if taste_tag_labels.is_empty() %}未設定{% endif %}
-    </p>
-    <p>残量: {{ remaining_percent_rounded }}%</p>
-    <div class="battery battery--{{ remaining_band }} battery--large">
-      <div class="battery-fill" style="width: {{ remaining_percent_rounded }}%"></div>
+  <div class="tabs-viewport">
+    <div class="tab-track" id="flavor-tab-track" data-active="{{ active_tab_index }}">
+      <div class="tab-panel">
+        <p>種類: {{ kind_label }}</p>
+        {% if let Some(r) = reading %}
+        <p>よみがな: {{ r }}</p>
+        {% endif %}
+        <p>味の系統:
+          {% for label in taste_tag_labels %}{{ label }}{% if !loop.last %}, {% endif %}{% endfor %}
+          {% if taste_tag_labels.is_empty() %}未設定{% endif %}
+        </p>
+        <p>残量: {{ remaining_percent_rounded }}%</p>
+        <div class="battery battery--{{ remaining_band }} battery--large">
+          <div class="battery-fill" style="width: {{ remaining_percent_rounded }}%"></div>
+        </div>
+        {% if is_owner %}
+        <form method="post" action="/flavors/{{ id }}/remaining" class="remaining-bar-form">
+          <input type="range" name="percent" min="0" max="100" step="1" value="{{ remaining_percent_rounded }}"
+            oninput="this.nextElementSibling.textContent = this.value + '%'">
+          <output>{{ remaining_percent_rounded }}%</output>
+          <button class="button" type="submit">残量を更新</button>
+        </form>
+        {% endif %}
+      </div>
+      <div class="tab-panel">
+        <p>評価（全ユーザーの平均）</p>
+        <p class="star-rating">
+          {% for filled in avg_star_filled %}<span class="{% if filled %}filled{% endif %}">★</span>{% endfor %}
+          {% if let Some(avg) = avg_rating %}
+          {{ "{:.1}"|format(avg) }}（{{ rating_count }}人）
+          {% else %}
+          （未評価）
+          {% endif %}
+        </p>
+        <p>あなたの評価</p>
+        <form method="post" action="/flavors/{{ id }}/rating" class="star-rating">
+          {% for filled in your_star_filled %}
+          <button type="submit" name="rating" value="{{ loop.index }}" class="{% if filled %}filled{% endif %}">★</button>
+          {% endfor %}
+        </form>
+        <p>メモ</p>
+        {% if is_owner %}
+        <form method="post" action="/flavors/{{ id }}/notes">
+          <textarea name="notes" placeholder="感想やメモを書く">{{ notes }}</textarea>
+          <button class="button" type="submit">メモを保存</button>
+        </form>
+        {% else %}
+        <p>{% if notes.is_empty() %}（メモなし）{% else %}{{ notes }}{% endif %}</p>
+        {% endif %}
+      </div>
+      <div class="tab-panel">
+        {% if mixes.is_empty() %}
+        <p>このフレーバーを使ったミックスはまだありません。</p>
+        {% else %}
+        <ul>
+          {% for mix in mixes %}
+          <li>
+            <a href="/mixes/{{ mix.id }}">{{ mix.name }}</a>
+            {% if let Some(ratio) = mix.ratio_percent %}（{{ ratio }}%）{% endif %}
+          </li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+        {% if is_owner %}
+        <p><a class="button" href="/mixes/new">ミックスを作成する</a></p>
+        {% endif %}
+      </div>
     </div>
-    {% if is_owner %}
-    <form method="post" action="/flavors/{{ id }}/remaining" class="remaining-bar-form">
-      <input type="range" name="percent" min="0" max="100" step="1" value="{{ remaining_percent_rounded }}"
-        oninput="this.nextElementSibling.textContent = this.value + '%'">
-      <output>{{ remaining_percent_rounded }}%</output>
-      <button class="button" type="submit">残量を更新</button>
-    </form>
-    {% endif %}
   </div>
-  {% else if tab_rating %}
-  <div class="tab-panel">
-    <p>評価（全ユーザーの平均）</p>
-    <p class="star-rating">
-      {% for filled in avg_star_filled %}<span class="{% if filled %}filled{% endif %}">★</span>{% endfor %}
-      {% if let Some(avg) = avg_rating %}
-      {{ "{:.1}"|format(avg) }}（{{ rating_count }}人）
-      {% else %}
-      （未評価）
-      {% endif %}
-    </p>
-    <p>あなたの評価</p>
-    <form method="post" action="/flavors/{{ id }}/rating" class="star-rating">
-      {% for filled in your_star_filled %}
-      <button type="submit" name="rating" value="{{ loop.index }}" class="{% if filled %}filled{% endif %}">★</button>
-      {% endfor %}
-    </form>
-    <p>メモ</p>
-    {% if is_owner %}
-    <form method="post" action="/flavors/{{ id }}/notes">
-      <textarea name="notes" placeholder="感想やメモを書く">{{ notes }}</textarea>
-      <button class="button" type="submit">メモを保存</button>
-    </form>
-    {% else %}
-    <p>{% if notes.is_empty() %}（メモなし）{% else %}{{ notes }}{% endif %}</p>
-    {% endif %}
-  </div>
-  {% else %}
-  <div class="tab-panel">
-    {% if mixes.is_empty() %}
-    <p>このフレーバーを使ったミックスはまだありません。</p>
-    {% else %}
-    <ul>
-      {% for mix in mixes %}
-      <li>
-        <a href="/mixes/{{ mix.id }}">{{ mix.name }}</a>
-        {% if let Some(ratio) = mix.ratio_percent %}（{{ ratio }}%）{% endif %}
-      </li>
-      {% endfor %}
-    </ul>
-    {% endif %}
-    {% if is_owner %}
-    <p><a class="button" href="/mixes/new">ミックスを作成する</a></p>
-    {% endif %}
-  </div>
-  {% endif %}
 
   {% if is_owner %}
   <p><a class="button button--secondary" href="/flavors">← フレーバー一覧へ戻る</a></p>

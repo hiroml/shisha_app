@@ -528,6 +528,7 @@ struct FlavorShowTemplate {
     tab_info: bool,
     tab_rating: bool,
     tab_mix: bool,
+    active_tab_index: i32,
 }
 
 async fn show(
@@ -615,6 +616,11 @@ async fn show(
     .unwrap_or_default();
 
     let tab = query.tab;
+    let active_tab_index = match tab.as_str() {
+        "rating" => 1,
+        "mix" => 2,
+        _ => 0,
+    };
 
     FlavorShowTemplate {
         display_name: current_user.display_name,
@@ -641,6 +647,7 @@ async fn show(
         tab_info: tab == "info",
         tab_rating: tab == "rating",
         tab_mix: tab == "mix",
+        active_tab_index,
     }
     .into_response()
 }
