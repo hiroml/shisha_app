@@ -98,6 +98,7 @@ struct InventoryTemplate {
     sort_links: Vec<SortLink>,
     owner_display_name: Option<String>,
     target_user_id: i64,
+    target_ledger_id: i64,
     ledgers: Vec<LedgerOption>,
     is_own: bool,
     ledger_switch_redirect: &'static str,
@@ -193,7 +194,7 @@ async fn show(
     let user_qs = if is_own {
         String::new()
     } else {
-        format!("&user_id={target_user_id}")
+        format!("&user_id={target_user_id}&ledger_id={target_ledger_id}")
     };
 
     let make_sort_link = |label: &'static str, key: &'static str| {
@@ -238,6 +239,7 @@ async fn show(
         sort_links,
         owner_display_name,
         target_user_id,
+        target_ledger_id,
         ledgers,
         is_own,
         ledger_switch_redirect: "/inventory",

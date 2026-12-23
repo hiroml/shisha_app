@@ -36,7 +36,7 @@ description: Shisha Cellar（自宅シーシャフレーバー管理アプリ）
 - `flavors.flavor_kind` は `dark`/`cigar`/`blonde`/`non_nicotine` のCHECK制約付きenum文字列。
 - `flavors.remaining_percent`（REAL, 0〜100）が残量の実体。3段階だった`remaining_level`は廃止済み（Batch 3でテーブル再作成により移行）。
 - 評価は単一カラムではなく `flavor_ratings` / `mix_ratings`（`(flavor_id|mix_id, user_id)`複合PK）で複数ユーザー対応。`flavors.rating`/`mixes.rating`列は廃止済み。
-- 味の系統は `flavor_taste_tags` 中間テーブルで多対多（`citrus/fruit/tropical/perfume/floral/minty/sweet`）。
+- 味の系統は固定enumではなく`taste_categories`（`ledger_id`で台帳ごとに独立、`name`/`sort_order`）+ `flavor_taste_categories`中間テーブルで管理する。新しい台帳を作成するときは必ず`taste_category::seed_defaults()`で既定8種（柑橘/果物/トロピカル/香水/お花/清涼感/お菓子/お茶）を登録する（`ledger::ensure_default_ledger()`と`routes/ledgers.rs`の`create()`の両方で呼ぶ）。系統の追加・改名・削除は`/taste-categories`（常にセッションの現在台帳が対象）。系統を削除すると、それを使っていたフレーバーとの紐付け（`flavor_taste_categories`）も合わせて削除する（ブロックせずカスケード削除）。
 - ミックスとフレーバーの関連は `mix_flavors` 中間テーブル。`ratio_percent`（配合割合%、任意）を持つ。合計100%かの検証はアプリ層。
 - `mix_comments`: ミックスへの複数ユーザーコメント。`visible_to_others`（投稿者が選択、デフォルト表示）で他ユーザーへの公開を制御。表示クエリは`WHERE visible_to_others = 1 OR user_id = ?`。
 - `brands.region`/`brands.reading`/`flavors.reading`: 地域情報・検索用よみがな（任意）。

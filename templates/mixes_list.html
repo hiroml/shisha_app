@@ -15,6 +15,7 @@
   <form class="filter-bar" method="get" action="/mixes">
     {% if owner_display_name.is_some() %}
     <input type="hidden" name="user_id" value="{{ target_user_id }}">
+    <input type="hidden" name="ledger_id" value="{{ target_ledger_id }}">
     {% endif %}
     <label>
       フリーワード

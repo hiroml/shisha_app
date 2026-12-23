@@ -7,4 +7,5 @@ pub mod home;
 pub mod inventory;
 pub mod ledgers;
 pub mod mixes;
+pub mod taste_categories;
 pub mod users;

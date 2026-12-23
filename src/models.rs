@@ -68,68 +68,6 @@ pub fn remaining_band(percent: f64) -> &'static str {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TasteTag {
-    Citrus,
-    Fruit,
-    Tropical,
-    Perfume,
-    Floral,
-    Minty,
-    Sweet,
-}
-
-impl TasteTag {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            TasteTag::Citrus => "citrus",
-            TasteTag::Fruit => "fruit",
-            TasteTag::Tropical => "tropical",
-            TasteTag::Perfume => "perfume",
-            TasteTag::Floral => "floral",
-            TasteTag::Minty => "minty",
-            TasteTag::Sweet => "sweet",
-        }
-    }
-
-    pub fn label_ja(&self) -> &'static str {
-        match self {
-            TasteTag::Citrus => "柑橘",
-            TasteTag::Fruit => "果物",
-            TasteTag::Tropical => "トロピカル",
-            TasteTag::Perfume => "香水",
-            TasteTag::Floral => "お花",
-            TasteTag::Minty => "清涼感",
-            TasteTag::Sweet => "お菓子",
-        }
-    }
-
-    pub fn from_str_opt(s: &str) -> Option<Self> {
-        match s {
-            "citrus" => Some(TasteTag::Citrus),
-            "fruit" => Some(TasteTag::Fruit),
-            "tropical" => Some(TasteTag::Tropical),
-            "perfume" => Some(TasteTag::Perfume),
-            "floral" => Some(TasteTag::Floral),
-            "minty" => Some(TasteTag::Minty),
-            "sweet" => Some(TasteTag::Sweet),
-            _ => None,
-        }
-    }
-
-    pub fn all() -> [TasteTag; 7] {
-        [
-            TasteTag::Citrus,
-            TasteTag::Fruit,
-            TasteTag::Tropical,
-            TasteTag::Perfume,
-            TasteTag::Floral,
-            TasteTag::Minty,
-            TasteTag::Sweet,
-        ]
-    }
-}
-
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Brand {
     pub id: i64,

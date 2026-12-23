@@ -117,7 +117,10 @@ async fn create(
         .await;
 
     match result {
-        Ok(_) => Redirect::to("/ledgers").into_response(),
+        Ok(res) => {
+            crate::taste_category::seed_defaults(&state, res.last_insert_rowid()).await;
+            Redirect::to("/ledgers").into_response()
+        }
         Err(_) => render(
             &current_user,
             &state,
@@ -247,6 +250,16 @@ async fn delete(
         .into_response();
     }
 
+    let _ = sqlx::query(
+        "DELETE FROM flavor_taste_categories WHERE taste_category_id IN (SELECT id FROM taste_categories WHERE ledger_id = ?)",
+    )
+    .bind(id)
+    .execute(&state.db)
+    .await;
+    let _ = sqlx::query("DELETE FROM taste_categories WHERE ledger_id = ?")
+        .bind(id)
+        .execute(&state.db)
+        .await;
     let _ = sqlx::query("DELETE FROM ledgers WHERE id = ? AND owner_user_id = ?")
         .bind(id)
         .bind(current_user.id)

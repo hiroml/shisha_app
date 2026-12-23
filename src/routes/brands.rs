@@ -44,6 +44,7 @@ struct BrandsListTemplate {
     ledgers: Vec<LedgerOption>,
     is_own: bool,
     target_user_id: i64,
+    target_ledger_id: i64,
     ledger_switch_redirect: &'static str,
 }
 
@@ -104,6 +105,7 @@ async fn list(
         ledgers,
         is_own,
         target_user_id,
+        target_ledger_id,
         ledger_switch_redirect: "/brands",
     }
 }

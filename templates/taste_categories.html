@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}味の系統の管理{% endblock %}
+{% block nav %}{% include "_nav.html" %}{% endblock %}
+{% block content %}
+<section>
+  <h2>味の系統の管理（{{ ledger_name }}）</h2>
+  {% if let Some(message) = error %}
+  <p class="error">{{ message }}</p>
+  {% endif %}
+  <p class="card-meta">味の系統は台帳ごとに独立しています。切り替えたい台帳は「台帳」ページで切り替えてください。</p>
+
+  {% for c in categories %}
+  <div class="ledger-row">
+    <div class="ledger-row-main">
+      <strong>{{ c.name }}</strong>
+    </div>
+    <div class="button-group">
+      <form method="post" action="/taste-categories/{{ c.id }}/rename" class="inline-form ledger-rename-form">
+        <input type="text" name="name" value="{{ c.name }}" required>
+        <button type="submit" class="button button--secondary">名前を変更</button>
+      </form>
+      <form method="post" action="/taste-categories/{{ c.id }}/delete" class="inline-form">
+        <button type="submit" class="button button--secondary">削除</button>
+      </form>
+    </div>
+  </div>
+  {% endfor %}
+
+  <h3>新しい系統を追加</h3>
+  <form method="post" action="/taste-categories" class="auth-form">
+    <label>
+      系統名
+      <input type="text" name="name" placeholder="例: スパイス" required>
+    </label>
+    <button class="button" type="submit">追加する</button>
+  </form>
+</section>
+{% endblock %}

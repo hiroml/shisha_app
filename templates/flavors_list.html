@@ -15,6 +15,7 @@
   <form class="filter-bar" method="get" action="/flavors">
     {% if owner_display_name.is_some() %}
     <input type="hidden" name="user_id" value="{{ target_user_id }}">
+    <input type="hidden" name="ledger_id" value="{{ target_ledger_id }}">
     {% endif %}
     <label>
       フリーワード
@@ -31,7 +32,7 @@
     </label>
     <label>
       味の系統
-      <select name="taste_tag">
+      <select name="taste_category_id">
         <option value="">すべて</option>
         {% for opt in taste_tag_options %}
         <option value="{{ opt.value }}" {% if opt.selected %}selected{% endif %}>{{ opt.label }}</option>

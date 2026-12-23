@@ -54,12 +54,17 @@ pub async fn ensure_default_ledger(state: &AppState, user_id: i64) -> i64 {
     {
         return id;
     }
-    sqlx::query("INSERT INTO ledgers (owner_user_id, name) VALUES (?, 'マイコレクション')")
-        .bind(user_id)
-        .execute(&state.db)
-        .await
-        .map(|res| res.last_insert_rowid())
-        .unwrap_or(0)
+    let new_id =
+        sqlx::query("INSERT INTO ledgers (owner_user_id, name) VALUES (?, 'マイコレクション')")
+            .bind(user_id)
+            .execute(&state.db)
+            .await
+            .map(|res| res.last_insert_rowid())
+            .unwrap_or(0);
+    if new_id > 0 {
+        crate::taste_category::seed_defaults(state, new_id).await;
+    }
+    new_id
 }
 
 /// セッションに保存された自分の「現在の台帳」ID。無効/未選択なら最初の台帳にフォールバックする。

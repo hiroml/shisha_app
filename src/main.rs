@@ -5,6 +5,7 @@ mod ledger;
 mod models;
 mod routes;
 mod state;
+mod taste_category;
 
 use axum::Router;
 use std::net::SocketAddr;
@@ -53,6 +54,7 @@ async fn main() {
         .merge(routes::admin::router())
         .merge(routes::inventory::router())
         .merge(routes::ledgers::router())
+        .merge(routes::taste_categories::router())
         .nest_service("/static", ServeDir::new("static"))
         .nest_service("/uploads", ServeDir::new(upload_dir))
         .with_state(state)
