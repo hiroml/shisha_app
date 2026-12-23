@@ -4,10 +4,11 @@ use crate::models::Brand;
 use crate::state::AppState;
 use askama::Template;
 use askama_axum::IntoResponse;
-use axum::extract::{Multipart, Path, State};
+use axum::extract::{Multipart, Path, Query, State};
 use axum::response::Redirect;
 use axum::routing::get;
 use axum::Router;
+use serde::Deserialize;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -16,25 +17,51 @@ pub fn router() -> Router<AppState> {
         .route("/brands/:id", get(show))
 }
 
+#[derive(Debug, Deserialize)]
+pub struct ListQuery {
+    user_id: Option<i64>,
+}
+
 #[derive(Template)]
 #[template(path = "brands_list.html")]
 struct BrandsListTemplate {
     display_name: String,
     brands: Vec<Brand>,
+    owner_display_name: Option<String>,
 }
 
-async fn list(current_user: CurrentUser, State(state): State<AppState>) -> impl IntoResponse {
+async fn list(
+    current_user: CurrentUser,
+    State(state): State<AppState>,
+    Query(query): Query<ListQuery>,
+) -> impl IntoResponse {
+    let target_user_id = query.user_id.unwrap_or(current_user.id);
+    let is_own = target_user_id == current_user.id;
+
     let brands = sqlx::query_as::<_, Brand>(
         "SELECT id, owner_user_id, name, logo_image_path FROM brands WHERE owner_user_id = ? ORDER BY name",
     )
-    .bind(current_user.id)
+    .bind(target_user_id)
     .fetch_all(&state.db)
     .await
     .unwrap_or_default();
 
+    let owner_display_name = if is_own {
+        None
+    } else {
+        sqlx::query_as::<_, (String,)>("SELECT display_name FROM users WHERE id = ?")
+            .bind(target_user_id)
+            .fetch_optional(&state.db)
+            .await
+            .ok()
+            .flatten()
+            .map(|(n,)| n)
+    };
+
     BrandsListTemplate {
         display_name: current_user.display_name,
         brands,
+        owner_display_name,
     }
 }
 
@@ -162,10 +189,7 @@ async fn show(
         return Redirect::to("/brands").into_response();
     };
 
-    // 他ユーザーのブランド閲覧は今後のプロフィール画面で対応。現時点では本人のみ閲覧可。
-    if brand.owner_user_id != current_user.id {
-        return Redirect::to("/brands").into_response();
-    }
+    let is_owner = brand.owner_user_id == current_user.id;
 
     let flavors = sqlx::query_as::<_, FlavorSummary>(
         "SELECT id, name, box_image_path, flavor_kind, remaining_level FROM flavors WHERE brand_id = ? ORDER BY name",
@@ -179,7 +203,7 @@ async fn show(
         display_name: current_user.display_name,
         brand,
         flavors,
-        is_owner: true,
+        is_owner,
     }
     .into_response()
 }

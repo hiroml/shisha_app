@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}{{ profile_display_name }}{% endblock %}
+{% block nav %}{% include "_nav.html" %}{% endblock %}
+{% block content %}
+<section>
+  <h2>{{ profile_display_name }} さん{% if is_self %}（自分）{% endif %}</h2>
+  <div class="card-grid">
+    <a class="card" href="/brands?user_id={{ profile_user_id }}">
+      <div class="card-body">ブランド一覧を見る</div>
+    </a>
+    <a class="card" href="/flavors?user_id={{ profile_user_id }}">
+      <div class="card-body">フレーバー一覧を見る</div>
+    </a>
+    <a class="card" href="/mixes?user_id={{ profile_user_id }}">
+      <div class="card-body">ミックス一覧を見る</div>
+    </a>
+  </div>
+  <p><a href="/users">← ユーザー一覧へ戻る</a></p>
+</section>
+{% endblock %}

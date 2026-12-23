@@ -48,6 +48,7 @@ async fn main() {
         .merge(routes::brands::router())
         .merge(routes::flavors::router())
         .merge(routes::mixes::router())
+        .merge(routes::users::router())
         .nest_service("/static", ServeDir::new("static"))
         .nest_service("/uploads", ServeDir::new(upload_dir))
         .with_state(state)

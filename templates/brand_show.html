@@ -31,6 +31,10 @@
     <p>まだフレーバーが登録されていません。</p>
     {% endif %}
   </div>
+  {% if is_owner %}
   <p><a href="/brands">← ブランド一覧へ戻る</a></p>
+  {% else %}
+  <p><a href="/brands?user_id={{ brand.owner_user_id }}">← ブランド一覧へ戻る</a></p>
+  {% endif %}
 </section>
 {% endblock %}

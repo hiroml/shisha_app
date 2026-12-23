@@ -57,6 +57,7 @@ pub struct MixSearchQuery {
     brand_id: Option<i64>,
     #[serde(default)]
     kind: String,
+    user_id: Option<i64>,
 }
 
 #[derive(Template)]
@@ -67,6 +68,8 @@ struct MixesListTemplate {
     q: String,
     brand_options: Vec<BrandFilterOption>,
     kind_options: Vec<KindOption>,
+    owner_display_name: Option<String>,
+    target_user_id: i64,
 }
 
 async fn list(
@@ -74,6 +77,9 @@ async fn list(
     State(state): State<AppState>,
     Query(query): Query<MixSearchQuery>,
 ) -> impl IntoResponse {
+    let target_user_id = query.user_id.unwrap_or(current_user.id);
+    let is_own = target_user_id == current_user.id;
+
     let q_trim = query.q.trim().to_string();
     let like = format!("%{q_trim}%");
     let kind_filter = query.kind.trim().to_string();
@@ -93,7 +99,7 @@ async fn list(
                  WHERE mf.mix_id = m.id AND f.flavor_kind = ?))
          ORDER BY m.name",
     )
-    .bind(current_user.id)
+    .bind(target_user_id)
     .bind(&q_trim)
     .bind(&like)
     .bind(&like)
@@ -132,7 +138,7 @@ async fn list(
     let brands = sqlx::query_as::<_, BrandRow>(
         "SELECT id, name FROM brands WHERE owner_user_id = ? ORDER BY name",
     )
-    .bind(current_user.id)
+    .bind(target_user_id)
     .fetch_all(&state.db)
     .await
     .unwrap_or_default();
@@ -155,12 +161,26 @@ async fn list(
         })
         .collect();
 
+    let owner_display_name = if is_own {
+        None
+    } else {
+        sqlx::query_as::<_, (String,)>("SELECT display_name FROM users WHERE id = ?")
+            .bind(target_user_id)
+            .fetch_optional(&state.db)
+            .await
+            .ok()
+            .flatten()
+            .map(|(n,)| n)
+    };
+
     MixesListTemplate {
         display_name: current_user.display_name,
         mixes: mix_cards,
         q: query.q,
         brand_options,
         kind_options,
+        owner_display_name,
+        target_user_id,
     }
 }
 
@@ -334,9 +354,12 @@ struct MixShowTemplate {
     display_name: String,
     id: i64,
     name: String,
+    owner_user_id: i64,
     notes: String,
+    rating: Option<i64>,
     star_filled: [bool; 5],
     flavors: Vec<MixFlavorRow>,
+    is_owner: bool,
 }
 
 async fn show(
@@ -356,9 +379,7 @@ async fn show(
     let Some(mix) = mix else {
         return Redirect::to("/mixes").into_response();
     };
-    if mix.owner_user_id != current_user.id {
-        return Redirect::to("/mixes").into_response();
-    }
+    let is_owner = mix.owner_user_id == current_user.id;
 
     let flavors = sqlx::query_as::<_, MixFlavorRow>(
         "SELECT f.id, f.name, f.box_image_path, mf.ratio_percent
@@ -370,19 +391,22 @@ async fn show(
     .await
     .unwrap_or_default();
 
-    let rating = mix.rating.unwrap_or(0);
+    let rating_value = mix.rating.unwrap_or(0);
     let mut star_filled = [false; 5];
     for (i, filled) in star_filled.iter_mut().enumerate() {
-        *filled = (i as i64) < rating;
+        *filled = (i as i64) < rating_value;
     }
 
     MixShowTemplate {
         display_name: current_user.display_name,
         id: mix.id,
         name: mix.name,
+        owner_user_id: mix.owner_user_id,
         notes: mix.notes.unwrap_or_default(),
+        rating: mix.rating,
         star_filled,
         flavors,
+        is_owner,
     }
     .into_response()
 }

@@ -48,6 +48,7 @@ pub struct FlavorSearchQuery {
     q: String,
     #[serde(default)]
     kind: String,
+    user_id: Option<i64>,
 }
 
 struct KindOption {
@@ -63,6 +64,8 @@ struct FlavorsListTemplate {
     flavors: Vec<FlavorListItem>,
     q: String,
     kind_options: Vec<KindOption>,
+    owner_display_name: Option<String>,
+    target_user_id: i64,
 }
 
 async fn list(
@@ -70,9 +73,11 @@ async fn list(
     State(state): State<AppState>,
     Query(query): Query<FlavorSearchQuery>,
 ) -> impl IntoResponse {
+    let target_user_id = query.user_id.unwrap_or(current_user.id);
+    let is_own = target_user_id == current_user.id;
+
     let like = format!("%{}%", query.q.trim());
     let kind_filter = query.kind.trim().to_string();
-
     let q_trim = query.q.trim().to_string();
 
     let flavors = sqlx::query_as::<_, FlavorListItem>(
@@ -84,7 +89,7 @@ async fn list(
            AND (? = '' OR f.flavor_kind = ?)
          ORDER BY f.name",
     )
-    .bind(current_user.id)
+    .bind(target_user_id)
     .bind(&q_trim)
     .bind(&like)
     .bind(&like)
@@ -104,11 +109,25 @@ async fn list(
         })
         .collect();
 
+    let owner_display_name = if is_own {
+        None
+    } else {
+        sqlx::query_as::<_, (String,)>("SELECT display_name FROM users WHERE id = ?")
+            .bind(target_user_id)
+            .fetch_optional(&state.db)
+            .await
+            .ok()
+            .flatten()
+            .map(|(n,)| n)
+    };
+
     FlavorsListTemplate {
         display_name: current_user.display_name,
         flavors,
         q: query.q,
         kind_options,
+        owner_display_name,
+        target_user_id,
     }
 }
 
@@ -408,15 +427,18 @@ struct FlavorShowTemplate {
     display_name: String,
     id: i64,
     name: String,
+    owner_user_id: i64,
     brand_id: i64,
     brand_name: String,
     box_image_path: Option<String>,
     kind_label: &'static str,
     remaining_options: Vec<RemainingOption>,
     star_filled: [bool; 5],
+    rating: Option<i64>,
     notes: String,
     taste_tag_labels: Vec<&'static str>,
     mixes: Vec<MixUsage>,
+    is_owner: bool,
     tab_info: bool,
     tab_rating: bool,
     tab_mix: bool,
@@ -442,9 +464,7 @@ async fn show(
         return Redirect::to("/flavors").into_response();
     };
 
-    if flavor.owner_user_id != current_user.id {
-        return Redirect::to("/flavors").into_response();
-    }
+    let is_owner = flavor.owner_user_id == current_user.id;
 
     let brand_name = sqlx::query_as::<_, (String,)>("SELECT name FROM brands WHERE id = ?")
         .bind(flavor.brand_id)
@@ -477,10 +497,10 @@ async fn show(
         })
         .collect();
 
-    let rating = flavor.rating.unwrap_or(0);
+    let rating_value = flavor.rating.unwrap_or(0);
     let mut star_filled = [false; 5];
     for (i, filled) in star_filled.iter_mut().enumerate() {
-        *filled = (i as i64) < rating;
+        *filled = (i as i64) < rating_value;
     }
 
     let mixes = sqlx::query_as::<_, MixUsage>(
@@ -499,6 +519,7 @@ async fn show(
         display_name: current_user.display_name,
         id: flavor.id,
         name: flavor.name,
+        owner_user_id: flavor.owner_user_id,
         brand_id: flavor.brand_id,
         brand_name,
         box_image_path: flavor.box_image_path,
@@ -507,9 +528,11 @@ async fn show(
             .unwrap_or("-"),
         remaining_options,
         star_filled,
+        rating: flavor.rating,
         notes: flavor.notes.unwrap_or_default(),
         taste_tag_labels,
         mixes,
+        is_owner,
         tab_info: tab == "info",
         tab_rating: tab == "rating",
         tab_mix: tab == "mix",

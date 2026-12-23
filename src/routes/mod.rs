@@ -4,3 +4,4 @@ pub mod flavors;
 pub mod health;
 pub mod home;
 pub mod mixes;
+pub mod users;

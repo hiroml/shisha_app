@@ -25,25 +25,42 @@
       {% if taste_tag_labels.is_empty() %}未設定{% endif %}
     </p>
     <p>残量</p>
+    {% if is_owner %}
     <form method="post" action="/flavors/{{ id }}/remaining" class="remaining-level">
       {% for opt in remaining_options %}
       <button type="submit" name="level" value="{{ opt.value }}" class="{% if opt.active %}active{% endif %}">{{ opt.label }}</button>
       {% endfor %}
     </form>
+    {% else %}
+    <p>
+      {% for opt in remaining_options %}{% if opt.active %}{{ opt.label }}{% endif %}{% endfor %}
+    </p>
+    {% endif %}
   </div>
   {% else if tab_rating %}
   <div class="tab-panel">
     <p>評価</p>
+    {% if is_owner %}
     <form method="post" action="/flavors/{{ id }}/rating" class="star-rating">
       {% for filled in star_filled %}
       <button type="submit" name="rating" value="{{ loop.index }}" class="{% if filled %}filled{% endif %}">★</button>
       {% endfor %}
     </form>
+    {% else %}
+    <p class="star-rating">
+      {% for filled in star_filled %}<span class="{% if filled %}filled{% endif %}">★</span>{% endfor %}
+      {% if rating.is_none() %}（未評価）{% endif %}
+    </p>
+    {% endif %}
     <p>メモ</p>
+    {% if is_owner %}
     <form method="post" action="/flavors/{{ id }}/notes">
       <textarea name="notes" placeholder="感想やメモを書く">{{ notes }}</textarea>
       <button class="button" type="submit">メモを保存</button>
     </form>
+    {% else %}
+    <p>{% if notes.is_empty() %}（メモなし）{% else %}{{ notes }}{% endif %}</p>
+    {% endif %}
   </div>
   {% else %}
   <div class="tab-panel">
@@ -59,10 +76,16 @@
       {% endfor %}
     </ul>
     {% endif %}
+    {% if is_owner %}
     <p><a class="button" href="/mixes/new">ミックスを作成する</a></p>
+    {% endif %}
   </div>
   {% endif %}
 
+  {% if is_owner %}
   <p><a href="/flavors">← フレーバー一覧へ戻る</a></p>
+  {% else %}
+  <p><a href="/flavors?user_id={{ owner_user_id }}">← フレーバー一覧へ戻る</a></p>
+  {% endif %}
 </section>
 {% endblock %}

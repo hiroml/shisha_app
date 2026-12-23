@@ -4,8 +4,12 @@
 {% block content %}
 <section>
   <div class="page-header">
+    {% if let Some(owner) = owner_display_name %}
+    <h2>{{ owner }} さんのブランド一覧</h2>
+    {% else %}
     <h2>ブランド一覧</h2>
     <a class="button" href="/brands/new">ブランドを追加</a>
+    {% endif %}
   </div>
   <div class="card-grid">
     {% for brand in brands %}

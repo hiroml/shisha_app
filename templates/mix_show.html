@@ -25,18 +25,33 @@
   </div>
 
   <p>評価</p>
+  {% if is_owner %}
   <form method="post" action="/mixes/{{ id }}/rating" class="star-rating">
     {% for filled in star_filled %}
     <button type="submit" name="rating" value="{{ loop.index }}" class="{% if filled %}filled{% endif %}">★</button>
     {% endfor %}
   </form>
+  {% else %}
+  <p class="star-rating">
+    {% for filled in star_filled %}<span class="{% if filled %}filled{% endif %}">★</span>{% endfor %}
+    {% if rating.is_none() %}（未評価）{% endif %}
+  </p>
+  {% endif %}
 
   <p>メモ</p>
+  {% if is_owner %}
   <form method="post" action="/mixes/{{ id }}/notes">
     <textarea name="notes" placeholder="配合のメモなど">{{ notes }}</textarea>
     <button class="button" type="submit">メモを保存</button>
   </form>
+  {% else %}
+  <p>{% if notes.is_empty() %}（メモなし）{% else %}{{ notes }}{% endif %}</p>
+  {% endif %}
 
+  {% if is_owner %}
   <p><a href="/mixes">← ミックス一覧へ戻る</a></p>
+  {% else %}
+  <p><a href="/mixes?user_id={{ owner_user_id }}">← ミックス一覧へ戻る</a></p>
+  {% endif %}
 </section>
 {% endblock %}
