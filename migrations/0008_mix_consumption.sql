@@ -1,0 +1,3 @@
+ALTER TABLE flavors ADD COLUMN capacity_grams REAL;
+ALTER TABLE mix_flavors ADD COLUMN grams REAL;
+ALTER TABLE mixes ADD COLUMN is_public INTEGER NOT NULL DEFAULT 0;

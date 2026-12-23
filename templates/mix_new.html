@@ -16,7 +16,8 @@
       メモ
       <textarea name="notes" placeholder="配合のメモなど"></textarea>
     </label>
-    <p>使用するフレーバーと配合割合(%、任意)</p>
+    <label class="checkbox-label"><input type="checkbox" name="is_public" value="1"> このミックスを公開する（他のユーザーのミックス一覧にも表示されます）</label>
+    <p>使用するフレーバーと配合割合(%、任意)・使用量(g、任意)</p>
     {% for opt in flavor_options %}
     <div class="mix-flavor-row">
       <label class="mix-flavor-check">
@@ -24,6 +25,7 @@
         {{ opt.brand_name }} / {{ opt.name }}
       </label>
       <input type="number" name="ratio_{{ opt.id }}" min="0" max="100" step="0.1" placeholder="%">
+      <input type="number" name="grams_{{ opt.id }}" min="0" step="0.1" placeholder="g">
     </div>
     {% endfor %}
     {% if flavor_options.is_empty() %}

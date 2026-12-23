@@ -18,6 +18,8 @@ pub fn router() -> Router<AppState> {
         .route("/mixes/:id", get(show))
         .route("/mixes/:id/rating", post(update_rating))
         .route("/mixes/:id/notes", post(update_notes))
+        .route("/mixes/:id/visibility", post(update_visibility))
+        .route("/mixes/:id/consume", post(consume))
         .route("/mixes/:id/comments", post(create_comment))
         .route(
             "/mixes/:id/comments/:comment_id/delete",
@@ -106,6 +108,7 @@ async fn list(
                 (SELECT AVG(rating) FROM mix_ratings WHERE mix_id = m.id) AS avg_rating
          FROM mixes m
          WHERE m.ledger_id = ?
+           AND (? = 1 OR m.is_public = 1)
            AND (? = '' OR m.name LIKE ? OR m.notes LIKE ? OR EXISTS (
                  SELECT 1 FROM mix_flavors mf JOIN flavors f ON f.id = mf.flavor_id JOIN brands b ON b.id = f.brand_id
                  WHERE mf.mix_id = m.id AND (f.name LIKE ? OR b.name LIKE ?)))
@@ -118,6 +121,7 @@ async fn list(
          ORDER BY m.name",
     )
     .bind(target_ledger_id)
+    .bind(is_own)
     .bind(&q_trim)
     .bind(&like)
     .bind(&like)
@@ -267,8 +271,10 @@ async fn create(
     let ledger_id = ledger::active_ledger_id(&session, &state, current_user.id).await;
     let mut name = String::new();
     let mut notes = String::new();
+    let mut is_public = false;
     let mut flavor_ids: Vec<i64> = Vec::new();
     let mut ratios: std::collections::HashMap<i64, f64> = std::collections::HashMap::new();
+    let mut grams: std::collections::HashMap<i64, f64> = std::collections::HashMap::new();
 
     loop {
         let field = match multipart.next_field().await {
@@ -280,6 +286,7 @@ async fn create(
         match field_name.as_deref() {
             Some("name") => name = field.text().await.unwrap_or_default(),
             Some("notes") => notes = field.text().await.unwrap_or_default(),
+            Some("is_public") => is_public = true,
             Some("flavor_ids") => {
                 if let Ok(text) = field.text().await {
                     if let Ok(id) = text.parse() {
@@ -293,6 +300,17 @@ async fn create(
                         if let Ok(text) = field.text().await {
                             if let Ok(ratio) = text.trim().parse::<f64>() {
                                 ratios.insert(id, ratio);
+                            }
+                        }
+                    }
+                }
+            }
+            Some(other) if other.starts_with("grams_") => {
+                if let Some(id_str) = other.strip_prefix("grams_") {
+                    if let Ok(id) = id_str.parse::<i64>() {
+                        if let Ok(text) = field.text().await {
+                            if let Ok(g) = text.trim().parse::<f64>() {
+                                grams.insert(id, g);
                             }
                         }
                     }
@@ -327,12 +345,13 @@ async fn create(
     };
 
     let result = sqlx::query(
-        "INSERT INTO mixes (owner_user_id, ledger_id, name, notes) VALUES (?, ?, ?, ?)",
+        "INSERT INTO mixes (owner_user_id, ledger_id, name, notes, is_public) VALUES (?, ?, ?, ?, ?)",
     )
     .bind(current_user.id)
     .bind(ledger_id)
     .bind(&name)
     .bind(&notes_opt)
+    .bind(is_public)
     .execute(&state.db)
     .await;
 
@@ -350,12 +369,14 @@ async fn create(
 
     for flavor_id in flavor_ids {
         let ratio = ratios.get(&flavor_id).copied();
+        let gram_amount = grams.get(&flavor_id).copied();
         let _ = sqlx::query(
-            "INSERT OR IGNORE INTO mix_flavors (mix_id, flavor_id, ratio_percent) VALUES (?, ?, ?)",
+            "INSERT OR IGNORE INTO mix_flavors (mix_id, flavor_id, ratio_percent, grams) VALUES (?, ?, ?, ?)",
         )
         .bind(mix_id)
         .bind(flavor_id)
         .bind(ratio)
+        .bind(gram_amount)
         .execute(&state.db)
         .await;
     }
@@ -369,6 +390,7 @@ struct MixDetailRow {
     owner_user_id: i64,
     name: String,
     notes: Option<String>,
+    is_public: bool,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -377,6 +399,7 @@ struct MixFlavorRow {
     name: String,
     box_image_path: Option<String>,
     ratio_percent: Option<f64>,
+    grams: Option<f64>,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -411,6 +434,7 @@ struct MixShowTemplate {
     flavors: Vec<MixFlavorRow>,
     comments: Vec<CommentView>,
     is_owner: bool,
+    is_public: bool,
 }
 
 async fn show(
@@ -419,7 +443,7 @@ async fn show(
     Path(id): Path<i64>,
 ) -> impl IntoResponse {
     let mix = sqlx::query_as::<_, MixDetailRow>(
-        "SELECT id, owner_user_id, name, notes FROM mixes WHERE id = ?",
+        "SELECT id, owner_user_id, name, notes, is_public FROM mixes WHERE id = ?",
     )
     .bind(id)
     .fetch_optional(&state.db)
@@ -433,7 +457,7 @@ async fn show(
     let is_owner = mix.owner_user_id == current_user.id;
 
     let flavors = sqlx::query_as::<_, MixFlavorRow>(
-        "SELECT f.id, f.name, f.box_image_path, mf.ratio_percent
+        "SELECT f.id, f.name, f.box_image_path, mf.ratio_percent, mf.grams
          FROM mix_flavors mf JOIN flavors f ON f.id = mf.flavor_id
          WHERE mf.mix_id = ? ORDER BY f.name",
     )
@@ -507,6 +531,7 @@ async fn show(
         flavors,
         comments,
         is_owner,
+        is_public: mix.is_public,
     }
     .into_response()
 }
@@ -567,6 +592,73 @@ async fn update_notes(
         .bind(id)
         .execute(&state.db)
         .await;
+    Redirect::to(&format!("/mixes/{id}"))
+}
+
+#[derive(Deserialize)]
+pub struct VisibilityForm {
+    #[serde(default)]
+    is_public: Option<String>,
+}
+
+async fn update_visibility(
+    current_user: CurrentUser,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Form(form): Form<VisibilityForm>,
+) -> impl IntoResponse {
+    if !ensure_owner(&state, id, current_user.id).await {
+        return Redirect::to("/mixes");
+    }
+    let _ =
+        sqlx::query("UPDATE mixes SET is_public = ?, updated_at = datetime('now') WHERE id = ?")
+            .bind(form.is_public.is_some())
+            .bind(id)
+            .execute(&state.db)
+            .await;
+    Redirect::to(&format!("/mixes/{id}"))
+}
+
+/// 「作った」操作: レシピの各フレーバーのグラム数を、容量(capacity_grams)が
+/// 設定されているフレーバーに限って在庫（remaining_percent）から差し引く。
+async fn consume(
+    current_user: CurrentUser,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> impl IntoResponse {
+    if !ensure_owner(&state, id, current_user.id).await {
+        return Redirect::to("/mixes");
+    }
+
+    let rows = sqlx::query_as::<_, (i64, f64, Option<f64>, f64)>(
+        "SELECT f.id, mf.grams, f.capacity_grams, f.remaining_percent
+         FROM mix_flavors mf JOIN flavors f ON f.id = mf.flavor_id
+         WHERE mf.mix_id = ? AND mf.grams IS NOT NULL",
+    )
+    .bind(id)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
+    for (flavor_id, used_grams, capacity_grams, remaining_percent) in rows {
+        let Some(capacity) = capacity_grams else {
+            continue;
+        };
+        if capacity <= 0.0 {
+            continue;
+        }
+        let current_grams = capacity * remaining_percent / 100.0;
+        let new_grams = (current_grams - used_grams).clamp(0.0, capacity);
+        let new_percent = (new_grams / capacity) * 100.0;
+        let _ = sqlx::query(
+            "UPDATE flavors SET remaining_percent = ?, updated_at = datetime('now') WHERE id = ?",
+        )
+        .bind(new_percent)
+        .bind(flavor_id)
+        .execute(&state.db)
+        .await;
+    }
+
     Redirect::to(&format!("/mixes/{id}"))
 }
 

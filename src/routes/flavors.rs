@@ -544,6 +544,7 @@ struct FlavorDetailRow {
     remaining_percent: f64,
     notes: Option<String>,
     reading: Option<String>,
+    capacity_grams: Option<f64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -585,6 +586,8 @@ struct FlavorShowTemplate {
     taste_tag_labels: Vec<String>,
     mixes: Vec<MixUsage>,
     is_owner: bool,
+    capacity_grams_rounded: Option<i64>,
+    remaining_grams_rounded: i64,
     tab_info: bool,
     tab_rating: bool,
     tab_mix: bool,
@@ -598,7 +601,7 @@ async fn show(
     Query(query): Query<ShowQuery>,
 ) -> impl IntoResponse {
     let flavor = sqlx::query_as::<_, FlavorDetailRow>(
-        "SELECT id, owner_user_id, brand_id, name, box_image_path, flavor_kind, remaining_percent, notes, reading
+        "SELECT id, owner_user_id, brand_id, name, box_image_path, flavor_kind, remaining_percent, notes, reading, capacity_grams
          FROM flavors WHERE id = ?",
     )
     .bind(id)
@@ -682,6 +685,12 @@ async fn show(
         _ => 0,
     };
 
+    let capacity_grams_rounded = flavor.capacity_grams.map(|c| c.round() as i64);
+    let remaining_grams_rounded = flavor
+        .capacity_grams
+        .map(|c| (c * flavor.remaining_percent / 100.0).round() as i64)
+        .unwrap_or(0);
+
     FlavorShowTemplate {
         display_name: current_user.display_name,
         id: flavor.id,
@@ -704,6 +713,8 @@ async fn show(
         taste_tag_labels,
         mixes,
         is_owner,
+        capacity_grams_rounded,
+        remaining_grams_rounded,
         tab_info: tab == "info",
         tab_rating: tab == "rating",
         tab_mix: tab == "mix",
@@ -804,6 +815,7 @@ struct FlavorEditRow {
     reading: Option<String>,
     flavor_kind: String,
     ledger_id: i64,
+    capacity_grams: Option<f64>,
 }
 
 #[derive(Template)]
@@ -814,6 +826,7 @@ struct FlavorEditTemplate {
     name: String,
     box_image_path: Option<String>,
     reading: Option<String>,
+    capacity_grams: Option<f64>,
     kind_options: Vec<KindFormOption>,
     taste_tag_options: Vec<TasteTagOption>,
 }
@@ -824,7 +837,7 @@ async fn edit_form(
     Path(id): Path<i64>,
 ) -> impl IntoResponse {
     let flavor = sqlx::query_as::<_, FlavorEditRow>(
-        "SELECT id, owner_user_id, name, box_image_path, reading, flavor_kind, ledger_id FROM flavors WHERE id = ?",
+        "SELECT id, owner_user_id, name, box_image_path, reading, flavor_kind, ledger_id, capacity_grams FROM flavors WHERE id = ?",
     )
     .bind(id)
     .fetch_optional(&state.db)
@@ -856,6 +869,7 @@ async fn edit_form(
         name: flavor.name,
         box_image_path: flavor.box_image_path,
         reading: flavor.reading,
+        capacity_grams: flavor.capacity_grams,
         kind_options: kind_form_options(&flavor.flavor_kind),
         taste_tag_options: taste_tag_form_options(&state, flavor.ledger_id, &selected_tags).await,
     }
@@ -875,6 +889,7 @@ async fn update_details(
     let mut name = String::new();
     let mut reading = String::new();
     let mut flavor_kind = String::new();
+    let mut capacity_grams = String::new();
     let mut taste_tags: Vec<i64> = Vec::new();
     let mut remove_image = false;
     let mut new_image_path: Option<String> = None;
@@ -889,6 +904,7 @@ async fn update_details(
             Some("name") => name = field.text().await.unwrap_or_default(),
             Some("reading") => reading = field.text().await.unwrap_or_default(),
             Some("flavor_kind") => flavor_kind = field.text().await.unwrap_or_default(),
+            Some("capacity_grams") => capacity_grams = field.text().await.unwrap_or_default(),
             Some("taste_tags") => {
                 if let Ok(text) = field.text().await {
                     if let Ok(tag_id) = text.parse() {
@@ -921,12 +937,14 @@ async fn update_details(
     let name_trimmed = name.trim();
     if !name_trimmed.is_empty() {
         if let Some(kind) = FlavorKind::from_str_opt(flavor_kind.trim()) {
+            let capacity_grams_opt: Option<f64> = capacity_grams.trim().parse().ok();
             let _ = sqlx::query(
-                "UPDATE flavors SET name = ?, reading = ?, flavor_kind = ?, updated_at = datetime('now') WHERE id = ?",
+                "UPDATE flavors SET name = ?, reading = ?, flavor_kind = ?, capacity_grams = ?, updated_at = datetime('now') WHERE id = ?",
             )
             .bind(name_trimmed)
             .bind(none_if_empty(&reading))
             .bind(kind.as_str())
+            .bind(capacity_grams_opt)
             .bind(id)
             .execute(&state.db)
             .await;
