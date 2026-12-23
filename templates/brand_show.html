@@ -30,7 +30,11 @@
       {% endif %}
       <div class="card-body">
         <div>{{ flavor.name }}</div>
-        <div class="card-meta">{{ flavor.kind_label() }} / {{ flavor.remaining_label() }}</div>
+        <div class="card-meta">{{ flavor.kind_label() }}</div>
+        <div class="battery battery--{{ flavor.remaining_band() }}">
+          <div class="battery-fill" style="width: {{ flavor.remaining_percent_rounded() }}%"></div>
+        </div>
+        <div class="card-meta">{{ flavor.remaining_percent_rounded() }}%</div>
       </div>
     </a>
     {% endfor %}

@@ -15,6 +15,7 @@ pub enum FlavorKind {
     Dark,
     Cigar,
     Blonde,
+    NonNicotine,
 }
 
 impl FlavorKind {
@@ -23,6 +24,7 @@ impl FlavorKind {
             FlavorKind::Dark => "dark",
             FlavorKind::Cigar => "cigar",
             FlavorKind::Blonde => "blonde",
+            FlavorKind::NonNicotine => "non_nicotine",
         }
     }
 
@@ -31,6 +33,7 @@ impl FlavorKind {
             FlavorKind::Dark => "ダーク",
             FlavorKind::Cigar => "シガー",
             FlavorKind::Blonde => "ブロンド",
+            FlavorKind::NonNicotine => "ノンニコチン",
         }
     }
 
@@ -39,53 +42,29 @@ impl FlavorKind {
             "dark" => Some(FlavorKind::Dark),
             "cigar" => Some(FlavorKind::Cigar),
             "blonde" => Some(FlavorKind::Blonde),
+            "non_nicotine" => Some(FlavorKind::NonNicotine),
             _ => None,
         }
     }
 
-    pub fn all() -> [FlavorKind; 3] {
-        [FlavorKind::Dark, FlavorKind::Cigar, FlavorKind::Blonde]
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RemainingLevel {
-    Low,
-    Half,
-    Full,
-}
-
-impl RemainingLevel {
-    pub fn from_i64(v: i64) -> Self {
-        match v {
-            0 => RemainingLevel::Low,
-            1 => RemainingLevel::Half,
-            _ => RemainingLevel::Full,
-        }
-    }
-
-    pub fn as_i64(&self) -> i64 {
-        match self {
-            RemainingLevel::Low => 0,
-            RemainingLevel::Half => 1,
-            RemainingLevel::Full => 2,
-        }
-    }
-
-    pub fn label_ja(&self) -> &'static str {
-        match self {
-            RemainingLevel::Low => "残りわずか",
-            RemainingLevel::Half => "半分程度",
-            RemainingLevel::Full => "十分",
-        }
-    }
-
-    pub fn all() -> [RemainingLevel; 3] {
+    pub fn all() -> [FlavorKind; 4] {
         [
-            RemainingLevel::Low,
-            RemainingLevel::Half,
-            RemainingLevel::Full,
+            FlavorKind::Dark,
+            FlavorKind::Cigar,
+            FlavorKind::Blonde,
+            FlavorKind::NonNicotine,
         ]
+    }
+}
+
+/// 残量(%)に応じたバッテリー表示の色帯。
+pub fn remaining_band(percent: f64) -> &'static str {
+    if percent >= 50.0 {
+        "high"
+    } else if percent >= 20.0 {
+        "mid"
+    } else {
+        "low"
     }
 }
 

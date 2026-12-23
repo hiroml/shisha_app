@@ -1,6 +1,6 @@
 use crate::auth::CurrentUser;
 use crate::image_upload::save_uploaded_image;
-use crate::models::{none_if_empty, FlavorKind, RemainingLevel, TasteTag};
+use crate::models::{none_if_empty, remaining_band, FlavorKind, TasteTag};
 use crate::state::AppState;
 use askama::Template;
 use askama_axum::IntoResponse;
@@ -27,7 +27,7 @@ struct FlavorListItem {
     name: String,
     box_image_path: Option<String>,
     flavor_kind: String,
-    remaining_level: i64,
+    remaining_percent: f64,
     brand_name: String,
 }
 
@@ -38,8 +38,12 @@ impl FlavorListItem {
             .unwrap_or("-")
     }
 
-    fn remaining_label(&self) -> &'static str {
-        RemainingLevel::from_i64(self.remaining_level).label_ja()
+    fn remaining_percent_rounded(&self) -> i64 {
+        self.remaining_percent.round() as i64
+    }
+
+    fn remaining_band(&self) -> &'static str {
+        remaining_band(self.remaining_percent)
     }
 }
 
@@ -100,7 +104,7 @@ async fn list(
     let q_trim = query.q.trim().to_string();
 
     let flavors = sqlx::query_as::<_, FlavorListItem>(
-        "SELECT f.id, f.name, f.box_image_path, f.flavor_kind, f.remaining_level, b.name AS brand_name
+        "SELECT f.id, f.name, f.box_image_path, f.flavor_kind, f.remaining_percent, b.name AS brand_name
          FROM flavors f
          JOIN brands b ON b.id = f.brand_id
          WHERE f.owner_user_id = ?
@@ -477,8 +481,7 @@ struct FlavorDetailRow {
     name: String,
     box_image_path: Option<String>,
     flavor_kind: String,
-    remaining_level: i64,
-    rating: Option<i64>,
+    remaining_percent: f64,
     notes: Option<String>,
     reading: Option<String>,
 }
@@ -491,12 +494,6 @@ pub struct ShowQuery {
 
 fn default_tab() -> String {
     "info".to_string()
-}
-
-struct RemainingOption {
-    value: i64,
-    label: &'static str,
-    active: bool,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -518,9 +515,12 @@ struct FlavorShowTemplate {
     box_image_path: Option<String>,
     reading: Option<String>,
     kind_label: &'static str,
-    remaining_options: Vec<RemainingOption>,
-    star_filled: [bool; 5],
-    rating: Option<i64>,
+    remaining_percent_rounded: i64,
+    remaining_band: &'static str,
+    avg_rating: Option<f64>,
+    rating_count: i64,
+    avg_star_filled: [bool; 5],
+    your_star_filled: [bool; 5],
     notes: String,
     taste_tag_labels: Vec<&'static str>,
     mixes: Vec<MixUsage>,
@@ -537,7 +537,7 @@ async fn show(
     Query(query): Query<ShowQuery>,
 ) -> impl IntoResponse {
     let flavor = sqlx::query_as::<_, FlavorDetailRow>(
-        "SELECT id, owner_user_id, brand_id, name, box_image_path, flavor_kind, remaining_level, rating, notes, reading
+        "SELECT id, owner_user_id, brand_id, name, box_image_path, flavor_kind, remaining_percent, notes, reading
          FROM flavors WHERE id = ?",
     )
     .bind(id)
@@ -574,19 +574,34 @@ async fn show(
         .map(|t| t.label_ja())
         .collect();
 
-    let remaining_options = RemainingLevel::all()
-        .into_iter()
-        .map(|l| RemainingOption {
-            value: l.as_i64(),
-            label: l.label_ja(),
-            active: l.as_i64() == flavor.remaining_level,
-        })
-        .collect();
+    let (avg_rating, rating_count): (Option<f64>, i64) =
+        sqlx::query_as("SELECT AVG(rating), COUNT(*) FROM flavor_ratings WHERE flavor_id = ?")
+            .bind(id)
+            .fetch_one(&state.db)
+            .await
+            .unwrap_or((None, 0));
 
-    let rating_value = flavor.rating.unwrap_or(0);
-    let mut star_filled = [false; 5];
-    for (i, filled) in star_filled.iter_mut().enumerate() {
-        *filled = (i as i64) < rating_value;
+    let your_rating: Option<i64> = sqlx::query_as::<_, (i64,)>(
+        "SELECT rating FROM flavor_ratings WHERE flavor_id = ? AND user_id = ?",
+    )
+    .bind(id)
+    .bind(current_user.id)
+    .fetch_optional(&state.db)
+    .await
+    .ok()
+    .flatten()
+    .map(|(r,)| r);
+
+    let avg_rounded = avg_rating.map(|v| v.round() as i64).unwrap_or(0);
+    let mut avg_star_filled = [false; 5];
+    for (i, filled) in avg_star_filled.iter_mut().enumerate() {
+        *filled = (i as i64) < avg_rounded;
+    }
+
+    let your_rating_value = your_rating.unwrap_or(0);
+    let mut your_star_filled = [false; 5];
+    for (i, filled) in your_star_filled.iter_mut().enumerate() {
+        *filled = (i as i64) < your_rating_value;
     }
 
     let mixes = sqlx::query_as::<_, MixUsage>(
@@ -613,9 +628,12 @@ async fn show(
         kind_label: FlavorKind::from_str_opt(&flavor.flavor_kind)
             .map(|k| k.label_ja())
             .unwrap_or("-"),
-        remaining_options,
-        star_filled,
-        rating: flavor.rating,
+        remaining_percent_rounded: flavor.remaining_percent.round() as i64,
+        remaining_band: remaining_band(flavor.remaining_percent),
+        avg_rating,
+        rating_count,
+        avg_star_filled,
+        your_star_filled,
         notes: flavor.notes.unwrap_or_default(),
         taste_tag_labels,
         mixes,
@@ -640,7 +658,7 @@ async fn ensure_owner(state: &AppState, id: i64, owner_user_id: i64) -> bool {
 
 #[derive(Deserialize)]
 pub struct RemainingForm {
-    level: i64,
+    percent: f64,
 }
 
 async fn update_remaining(
@@ -649,13 +667,13 @@ async fn update_remaining(
     Path(id): Path<i64>,
     Form(form): Form<RemainingForm>,
 ) -> impl IntoResponse {
-    if !ensure_owner(&state, id, current_user.id).await || !(0..=2).contains(&form.level) {
+    if !ensure_owner(&state, id, current_user.id).await || !(0.0..=100.0).contains(&form.percent) {
         return Redirect::to("/flavors");
     }
     let _ = sqlx::query(
-        "UPDATE flavors SET remaining_level = ?, updated_at = datetime('now') WHERE id = ?",
+        "UPDATE flavors SET remaining_percent = ?, updated_at = datetime('now') WHERE id = ?",
     )
-    .bind(form.level)
+    .bind(form.percent)
     .bind(id)
     .execute(&state.db)
     .await;
@@ -673,14 +691,18 @@ async fn update_rating(
     Path(id): Path<i64>,
     Form(form): Form<RatingForm>,
 ) -> impl IntoResponse {
-    if !ensure_owner(&state, id, current_user.id).await || !(1..=5).contains(&form.rating) {
-        return Redirect::to("/flavors");
+    if !(1..=5).contains(&form.rating) {
+        return Redirect::to(&format!("/flavors/{id}?tab=rating"));
     }
-    let _ = sqlx::query("UPDATE flavors SET rating = ?, updated_at = datetime('now') WHERE id = ?")
-        .bind(form.rating)
-        .bind(id)
-        .execute(&state.db)
-        .await;
+    let _ = sqlx::query(
+        "INSERT INTO flavor_ratings (flavor_id, user_id, rating) VALUES (?, ?, ?)
+         ON CONFLICT(flavor_id, user_id) DO UPDATE SET rating = excluded.rating, updated_at = datetime('now')",
+    )
+    .bind(id)
+    .bind(current_user.id)
+    .bind(form.rating)
+    .execute(&state.db)
+    .await;
     Redirect::to(&format!("/flavors/{id}?tab=rating"))
 }
 

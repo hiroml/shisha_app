@@ -32,34 +32,36 @@
       {% for label in taste_tag_labels %}{{ label }}{% if !loop.last %}, {% endif %}{% endfor %}
       {% if taste_tag_labels.is_empty() %}未設定{% endif %}
     </p>
-    <p>残量</p>
+    <p>残量: {{ remaining_percent_rounded }}%</p>
+    <div class="battery battery--{{ remaining_band }} battery--large">
+      <div class="battery-fill" style="width: {{ remaining_percent_rounded }}%"></div>
+    </div>
     {% if is_owner %}
-    <form method="post" action="/flavors/{{ id }}/remaining" class="remaining-level">
-      {% for opt in remaining_options %}
-      <button type="submit" name="level" value="{{ opt.value }}" class="{% if opt.active %}active{% endif %}">{{ opt.label }}</button>
-      {% endfor %}
+    <form method="post" action="/flavors/{{ id }}/remaining" class="remaining-bar-form">
+      <input type="range" name="percent" min="0" max="100" step="1" value="{{ remaining_percent_rounded }}"
+        oninput="this.nextElementSibling.textContent = this.value + '%'">
+      <output>{{ remaining_percent_rounded }}%</output>
+      <button class="button" type="submit">残量を更新</button>
     </form>
-    {% else %}
-    <p>
-      {% for opt in remaining_options %}{% if opt.active %}{{ opt.label }}{% endif %}{% endfor %}
-    </p>
     {% endif %}
   </div>
   {% else if tab_rating %}
   <div class="tab-panel">
-    <p>評価</p>
-    {% if is_owner %}
+    <p>評価（全ユーザーの平均）</p>
+    <p class="star-rating">
+      {% for filled in avg_star_filled %}<span class="{% if filled %}filled{% endif %}">★</span>{% endfor %}
+      {% if let Some(avg) = avg_rating %}
+      {{ "{:.1}"|format(avg) }}（{{ rating_count }}人）
+      {% else %}
+      （未評価）
+      {% endif %}
+    </p>
+    <p>あなたの評価</p>
     <form method="post" action="/flavors/{{ id }}/rating" class="star-rating">
-      {% for filled in star_filled %}
+      {% for filled in your_star_filled %}
       <button type="submit" name="rating" value="{{ loop.index }}" class="{% if filled %}filled{% endif %}">★</button>
       {% endfor %}
     </form>
-    {% else %}
-    <p class="star-rating">
-      {% for filled in star_filled %}<span class="{% if filled %}filled{% endif %}">★</span>{% endfor %}
-      {% if rating.is_none() %}（未評価）{% endif %}
-    </p>
-    {% endif %}
     <p>メモ</p>
     {% if is_owner %}
     <form method="post" action="/flavors/{{ id }}/notes">

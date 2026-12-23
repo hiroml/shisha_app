@@ -203,7 +203,7 @@ struct FlavorSummary {
     name: String,
     box_image_path: Option<String>,
     flavor_kind: String,
-    remaining_level: i64,
+    remaining_percent: f64,
 }
 
 impl FlavorSummary {
@@ -213,8 +213,12 @@ impl FlavorSummary {
             .unwrap_or("-")
     }
 
-    fn remaining_label(&self) -> &'static str {
-        crate::models::RemainingLevel::from_i64(self.remaining_level).label_ja()
+    fn remaining_percent_rounded(&self) -> i64 {
+        self.remaining_percent.round() as i64
+    }
+
+    fn remaining_band(&self) -> &'static str {
+        crate::models::remaining_band(self.remaining_percent)
     }
 }
 
@@ -248,7 +252,7 @@ async fn show(
     let is_owner = brand.owner_user_id == current_user.id;
 
     let flavors = sqlx::query_as::<_, FlavorSummary>(
-        "SELECT id, name, box_image_path, flavor_kind, remaining_level FROM flavors WHERE brand_id = ? ORDER BY name",
+        "SELECT id, name, box_image_path, flavor_kind, remaining_percent FROM flavors WHERE brand_id = ? ORDER BY name",
     )
     .bind(id)
     .fetch_all(&state.db)

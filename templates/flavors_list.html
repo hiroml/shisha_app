@@ -59,7 +59,10 @@
       <div class="card-body">
         <div>{{ flavor.name }}</div>
         <div class="card-meta">{{ flavor.brand_name }} / {{ flavor.kind_label() }}</div>
-        <div class="card-meta">残量: {{ flavor.remaining_label() }}</div>
+        <div class="battery battery--{{ flavor.remaining_band() }}">
+          <div class="battery-fill" style="width: {{ flavor.remaining_percent_rounded() }}%"></div>
+        </div>
+        <div class="card-meta">{{ flavor.remaining_percent_rounded() }}%</div>
       </div>
     </a>
     {% endfor %}

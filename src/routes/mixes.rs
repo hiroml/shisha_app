@@ -16,19 +16,24 @@ pub fn router() -> Router<AppState> {
         .route("/mixes/:id", get(show))
         .route("/mixes/:id/rating", post(update_rating))
         .route("/mixes/:id/notes", post(update_notes))
+        .route("/mixes/:id/comments", post(create_comment))
+        .route(
+            "/mixes/:id/comments/:comment_id/delete",
+            post(delete_comment),
+        )
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 struct MixListItem {
     id: i64,
     name: String,
-    rating: Option<i64>,
+    avg_rating: Option<f64>,
 }
 
 struct MixCard {
     id: i64,
     name: String,
-    rating: Option<i64>,
+    avg_rating: Option<f64>,
     thumbnails: Vec<Option<String>>,
 }
 
@@ -85,7 +90,8 @@ async fn list(
     let kind_filter = query.kind.trim().to_string();
 
     let mixes = sqlx::query_as::<_, MixListItem>(
-        "SELECT DISTINCT m.id, m.name, m.rating
+        "SELECT DISTINCT m.id, m.name,
+                (SELECT AVG(rating) FROM mix_ratings WHERE mix_id = m.id) AS avg_rating
          FROM mixes m
          WHERE m.owner_user_id = ?
            AND (? = '' OR m.name LIKE ? OR m.notes LIKE ? OR EXISTS (
@@ -130,7 +136,7 @@ async fn list(
         mix_cards.push(MixCard {
             id: mix.id,
             name: mix.name,
-            rating: mix.rating,
+            avg_rating: mix.avg_rating,
             thumbnails,
         });
     }
@@ -337,7 +343,6 @@ struct MixDetailRow {
     owner_user_id: i64,
     name: String,
     notes: Option<String>,
-    rating: Option<i64>,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -348,6 +353,23 @@ struct MixFlavorRow {
     ratio_percent: Option<f64>,
 }
 
+#[derive(Debug, Clone, sqlx::FromRow)]
+struct CommentRow {
+    id: i64,
+    user_id: i64,
+    display_name: String,
+    body: String,
+    visible_to_others: i64,
+}
+
+struct CommentView {
+    id: i64,
+    display_name: String,
+    body: String,
+    is_mine: bool,
+    hidden_from_others: bool,
+}
+
 #[derive(Template)]
 #[template(path = "mix_show.html")]
 struct MixShowTemplate {
@@ -356,9 +378,12 @@ struct MixShowTemplate {
     name: String,
     owner_user_id: i64,
     notes: String,
-    rating: Option<i64>,
-    star_filled: [bool; 5],
+    avg_rating: Option<f64>,
+    rating_count: i64,
+    avg_star_filled: [bool; 5],
+    your_star_filled: [bool; 5],
     flavors: Vec<MixFlavorRow>,
+    comments: Vec<CommentView>,
     is_owner: bool,
 }
 
@@ -368,7 +393,7 @@ async fn show(
     Path(id): Path<i64>,
 ) -> impl IntoResponse {
     let mix = sqlx::query_as::<_, MixDetailRow>(
-        "SELECT id, owner_user_id, name, notes, rating FROM mixes WHERE id = ?",
+        "SELECT id, owner_user_id, name, notes FROM mixes WHERE id = ?",
     )
     .bind(id)
     .fetch_optional(&state.db)
@@ -391,11 +416,57 @@ async fn show(
     .await
     .unwrap_or_default();
 
-    let rating_value = mix.rating.unwrap_or(0);
-    let mut star_filled = [false; 5];
-    for (i, filled) in star_filled.iter_mut().enumerate() {
-        *filled = (i as i64) < rating_value;
+    let (avg_rating, rating_count): (Option<f64>, i64) =
+        sqlx::query_as("SELECT AVG(rating), COUNT(*) FROM mix_ratings WHERE mix_id = ?")
+            .bind(id)
+            .fetch_one(&state.db)
+            .await
+            .unwrap_or((None, 0));
+
+    let your_rating: Option<i64> = sqlx::query_as::<_, (i64,)>(
+        "SELECT rating FROM mix_ratings WHERE mix_id = ? AND user_id = ?",
+    )
+    .bind(id)
+    .bind(current_user.id)
+    .fetch_optional(&state.db)
+    .await
+    .ok()
+    .flatten()
+    .map(|(r,)| r);
+
+    let avg_rounded = avg_rating.map(|v| v.round() as i64).unwrap_or(0);
+    let mut avg_star_filled = [false; 5];
+    for (i, filled) in avg_star_filled.iter_mut().enumerate() {
+        *filled = (i as i64) < avg_rounded;
     }
+    let your_rating_value = your_rating.unwrap_or(0);
+    let mut your_star_filled = [false; 5];
+    for (i, filled) in your_star_filled.iter_mut().enumerate() {
+        *filled = (i as i64) < your_rating_value;
+    }
+
+    let comment_rows = sqlx::query_as::<_, CommentRow>(
+        "SELECT c.id, c.user_id, u.display_name, c.body, c.visible_to_others
+         FROM mix_comments c JOIN users u ON u.id = c.user_id
+         WHERE c.mix_id = ? AND (c.visible_to_others = 1 OR c.user_id = ?)
+         ORDER BY c.created_at",
+    )
+    .bind(id)
+    .bind(current_user.id)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
+    let comments = comment_rows
+        .into_iter()
+        .map(|c| CommentView {
+            id: c.id,
+            display_name: c.display_name,
+            body: c.body,
+            is_mine: c.user_id == current_user.id,
+            hidden_from_others: c.visible_to_others == 0,
+        })
+        .collect();
 
     MixShowTemplate {
         display_name: current_user.display_name,
@@ -403,9 +474,12 @@ async fn show(
         name: mix.name,
         owner_user_id: mix.owner_user_id,
         notes: mix.notes.unwrap_or_default(),
-        rating: mix.rating,
-        star_filled,
+        avg_rating,
+        rating_count,
+        avg_star_filled,
+        your_star_filled,
         flavors,
+        comments,
         is_owner,
     }
     .into_response()
@@ -433,14 +507,18 @@ async fn update_rating(
     Path(id): Path<i64>,
     Form(form): Form<RatingForm>,
 ) -> impl IntoResponse {
-    if !ensure_owner(&state, id, current_user.id).await || !(1..=5).contains(&form.rating) {
-        return Redirect::to("/mixes");
+    if !(1..=5).contains(&form.rating) {
+        return Redirect::to(&format!("/mixes/{id}"));
     }
-    let _ = sqlx::query("UPDATE mixes SET rating = ?, updated_at = datetime('now') WHERE id = ?")
-        .bind(form.rating)
-        .bind(id)
-        .execute(&state.db)
-        .await;
+    let _ = sqlx::query(
+        "INSERT INTO mix_ratings (mix_id, user_id, rating) VALUES (?, ?, ?)
+         ON CONFLICT(mix_id, user_id) DO UPDATE SET rating = excluded.rating, updated_at = datetime('now')",
+    )
+    .bind(id)
+    .bind(current_user.id)
+    .bind(form.rating)
+    .execute(&state.db)
+    .await;
     Redirect::to(&format!("/mixes/{id}"))
 }
 
@@ -461,6 +539,50 @@ async fn update_notes(
     let _ = sqlx::query("UPDATE mixes SET notes = ?, updated_at = datetime('now') WHERE id = ?")
         .bind(form.notes)
         .bind(id)
+        .execute(&state.db)
+        .await;
+    Redirect::to(&format!("/mixes/{id}"))
+}
+
+#[derive(Deserialize)]
+pub struct CommentForm {
+    body: String,
+    #[serde(default)]
+    visible_to_others: Option<String>,
+}
+
+async fn create_comment(
+    current_user: CurrentUser,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Form(form): Form<CommentForm>,
+) -> impl IntoResponse {
+    let body = form.body.trim().to_string();
+    if body.is_empty() {
+        return Redirect::to(&format!("/mixes/{id}"));
+    }
+    let visible = form.visible_to_others.is_some();
+    let _ = sqlx::query(
+        "INSERT INTO mix_comments (mix_id, user_id, body, visible_to_others) VALUES (?, ?, ?, ?)",
+    )
+    .bind(id)
+    .bind(current_user.id)
+    .bind(&body)
+    .bind(visible)
+    .execute(&state.db)
+    .await;
+    Redirect::to(&format!("/mixes/{id}"))
+}
+
+async fn delete_comment(
+    current_user: CurrentUser,
+    State(state): State<AppState>,
+    Path((id, comment_id)): Path<(i64, i64)>,
+) -> impl IntoResponse {
+    let _ = sqlx::query("DELETE FROM mix_comments WHERE id = ? AND mix_id = ? AND user_id = ?")
+        .bind(comment_id)
+        .bind(id)
+        .bind(current_user.id)
         .execute(&state.db)
         .await;
     Redirect::to(&format!("/mixes/{id}"))

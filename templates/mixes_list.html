@@ -53,8 +53,8 @@
       </div>
       <div class="card-body">
         <div>{{ mix.name }}</div>
-        {% if let Some(r) = mix.rating %}
-        <div class="card-meta">評価: {{ r }} / 5</div>
+        {% if let Some(r) = mix.avg_rating %}
+        <div class="card-meta">評価: {{ "{:.1}"|format(r) }} / 5</div>
         {% endif %}
       </div>
     </a>
