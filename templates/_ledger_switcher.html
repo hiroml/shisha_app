@@ -1,0 +1,15 @@
+{% if ledgers.len() > 1 || is_own %}
+<div class="ledger-switcher">
+  {% for l in ledgers %}
+  {% if is_own %}
+  <form method="post" action="/ledgers/{{ l.id }}/switch" class="inline-form">
+    <input type="hidden" name="redirect_to" value="{{ ledger_switch_redirect }}">
+    <button type="submit" class="ledger-tab {% if l.active %}active{% endif %}">{{ l.name }}</button>
+  </form>
+  {% else %}
+  <a class="ledger-tab {% if l.active %}active{% endif %}" href="{{ ledger_switch_redirect }}?user_id={{ target_user_id }}&ledger_id={{ l.id }}">{{ l.name }}</a>
+  {% endif %}
+  {% endfor %}
+  {% if is_own %}<a class="button button--secondary" href="/ledgers">台帳を管理</a>{% endif %}
+</div>
+{% endif %}

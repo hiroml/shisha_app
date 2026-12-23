@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}台帳の管理{% endblock %}
+{% block nav %}{% include "_nav.html" %}{% endblock %}
+{% block content %}
+<section>
+  <h2>台帳の管理</h2>
+  {% if let Some(message) = error %}
+  <p class="error">{{ message }}</p>
+  {% endif %}
+  <p class="card-meta">台帳はブランド・フレーバー・ミックスをまとめる、名前付きのコレクションです。複数作成して切り替えられます。</p>
+
+  {% for l in ledgers %}
+  <div class="ledger-row {% if l.active %}ledger-row--active{% endif %}">
+    <div class="ledger-row-main">
+      <strong>{{ l.name }}</strong>
+      {% if l.active %}<span class="comment-hidden-badge">使用中</span>{% endif %}
+      <span class="card-meta">ブランド {{ l.brand_count }} / フレーバー {{ l.flavor_count }} / ミックス {{ l.mix_count }}</span>
+    </div>
+    <div class="button-group">
+      {% if !l.active %}
+      <form method="post" action="/ledgers/{{ l.id }}/switch" class="inline-form">
+        <button type="submit" class="button button--secondary">切り替える</button>
+      </form>
+      {% endif %}
+      <form method="post" action="/ledgers/{{ l.id }}/rename" class="inline-form ledger-rename-form">
+        <input type="text" name="name" value="{{ l.name }}" required>
+        <button type="submit" class="button button--secondary">名前を変更</button>
+      </form>
+      <form method="post" action="/ledgers/{{ l.id }}/delete" class="inline-form">
+        <button type="submit" class="button button--secondary">削除</button>
+      </form>
+    </div>
+  </div>
+  {% endfor %}
+
+  <h3>新しい台帳を作成</h3>
+  <form method="post" action="/ledgers" class="auth-form">
+    <label>
+      台帳名
+      <input type="text" name="name" placeholder="例: 自宅用、イベント用" required>
+    </label>
+    <button class="button" type="submit">作成する</button>
+  </form>
+</section>
+{% endblock %}

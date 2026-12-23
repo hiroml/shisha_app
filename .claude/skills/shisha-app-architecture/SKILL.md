@@ -16,6 +16,11 @@ description: Shisha Cellar（自宅シーシャフレーバー管理アプリ）
 - 共有カタログは存在しない。各ユーザーが自分のブランド/フレーバー/残量/評価/メモ/ミックスを持つ。
 - 他ユーザーのデータは閲覧専用で見える。閲覧導線はプロフィールページ（ユーザー一覧 → 選択）経由。
 - スキーマ設計時は、brands/flavors/mixes等の主要テーブルすべてに owner の user_id を持たせ、書き込み権限は本人のみ、読み取りは認証済み全ユーザーに許可する想定で設計する。
+- **台帳（ledger）**: 1ユーザーは複数の名前付き台帳（コレクション）を持てる（`ledgers`テーブル、`owner_user_id`）。`brands`/`flavors`/`mixes`は`owner_user_id`に加えて`ledger_id`を持ち、一覧・新規作成は常にどちらか特定の台帳に対してスコープされる。`owner_user_id`は引き続き「この台帳は誰のものか」を一意に決める（1台帳=1ユーザー）ので、詳細画面の`is_owner`判定は従来どおり`owner_user_id`比較のままでよい（台帳をまたいでも変わらない）。
+  - 自分のデータを見る/作るときは常にセッションに保存された「現在の台帳」（`src/ledger.rs`の`active_ledger_id`）を使う。他ユーザーを閲覧するときはクエリパラメータ`ledger_id`（省略時はそのユーザーの最初の台帳）を使う。この判定は`ledger::resolve_target_ledger_id()`に集約されている。
+  - 台帳の切替は`POST /ledgers/:id/switch`（セッション更新、`redirect_to`フィールドで呼び出し元ページに戻る）。一覧画面には`templates/_ledger_switcher.html`をincludeして切替UIを出す。
+  - フレーバーは必ず自分のブランドと同じ台帳に属する（`resolve_brand_id()`がブランドの`ledger_id`を見て決定し、セッションの現在台帳を上書きする）。新規ブランド名を直接入力した場合のみ、現在の台帳に新規作成する。
+  - 台帳の削除は「最後の1つ」と「中身が空でない」場合に拒否する（`src/routes/ledgers.rs`）。
 
 ## 画面構成の方針
 - フレーバー詳細画面はタブ切替（基本情報／評価・メモ／ミックス）。3パネルすべてを1レスポンスでDOMに描画し、`static/js/tabs.js`がクリックをインターセプトして`.tab-track`の`data-active`属性をCSS `transform`でスライドさせる（`history.replaceState`でURLの`?tab=`も同期）。JS無効時は通常のリンク遷移にフォールバックし、サーバー側（`?tab=`クエリ）が初期表示タブを決める。新しくタブUIを増やす場合もこのパターン（`nav.tabs[data-slide="#id"]` + `.tabs-viewport > .tab-track#id[data-active]`）を踏襲する。
@@ -37,6 +42,7 @@ description: Shisha Cellar（自宅シーシャフレーバー管理アプリ）
 - `brands.region`/`brands.reading`/`flavors.reading`: 地域情報・検索用よみがな（任意）。
 - `users.is_admin`/`users.bio`/`users.avatar_image_path`: 管理者フラグとプロフィール拡張。
 - 新しいテーブル/列を追加するときも `owner_user_id` を持たせ、書き込みはowner本人のみに制限する前提を崩さないこと（ただし評価・コメントのように意図的に複数ユーザー対応にする場合を除く）。
+- `ledgers`（`migrations/0006_*.sql`）: `owner_user_id`/`name`。`brands`/`flavors`/`mixes`に`ledger_id`列を追加（nullable、ただしアプリ層では常に設定する前提。登録時に`ledger::ensure_default_ledger()`で最初の台帳を自動作成）。
 - SQLiteで列の型変更やCHECK制約変更をしたい場合、`ALTER TABLE ... ADD COLUMN`では対応できないので「新テーブルを作る→INSERT SELECTでコピー→DROP→RENAME」の手順を使う（`migrations/0004_*.sql`参照）。
 
 ## 認証（実装済み）

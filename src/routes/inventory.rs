@@ -1,4 +1,5 @@
 use crate::auth::CurrentUser;
+use crate::ledger::{self, LedgerOption};
 use crate::models::{remaining_band, FlavorKind};
 use crate::state::AppState;
 use askama::Template;
@@ -7,6 +8,7 @@ use axum::extract::{Query, State};
 use axum::routing::get;
 use axum::Router;
 use serde::Deserialize;
+use tower_sessions::Session;
 
 pub fn router() -> Router<AppState> {
     Router::new().route("/inventory", get(show))
@@ -50,6 +52,7 @@ pub struct InventoryQuery {
     #[serde(default = "default_dir")]
     dir: String,
     user_id: Option<i64>,
+    ledger_id: Option<i64>,
 }
 
 fn default_sort() -> String {
@@ -95,6 +98,9 @@ struct InventoryTemplate {
     sort_links: Vec<SortLink>,
     owner_display_name: Option<String>,
     target_user_id: i64,
+    ledgers: Vec<LedgerOption>,
+    is_own: bool,
+    ledger_switch_redirect: &'static str,
 }
 
 fn sort_column(sort: &str) -> &'static str {
@@ -110,10 +116,15 @@ fn sort_column(sort: &str) -> &'static str {
 async fn show(
     current_user: CurrentUser,
     State(state): State<AppState>,
+    session: Session,
     Query(query): Query<InventoryQuery>,
 ) -> impl IntoResponse {
     let target_user_id = query.user_id.unwrap_or(current_user.id);
     let is_own = target_user_id == current_user.id;
+    let target_ledger_id =
+        ledger::resolve_target_ledger_id(&session, &state, target_user_id, is_own, query.ledger_id)
+            .await;
+    let ledgers = ledger::ledger_options(&state, target_user_id, target_ledger_id).await;
 
     let q_trim = query.q.trim().to_string();
     let like = format!("%{q_trim}%");
@@ -128,7 +139,7 @@ async fn show(
                 (SELECT AVG(rating) FROM flavor_ratings WHERE flavor_id = f.id) AS avg_rating
          FROM flavors f
          JOIN brands b ON b.id = f.brand_id
-         WHERE f.owner_user_id = ?
+         WHERE f.ledger_id = ?
            AND (? = '' OR f.name LIKE ? OR b.name LIKE ? OR f.notes LIKE ?)
            AND (? = '' OR f.flavor_kind = ?)
            AND (? IS NULL OR f.brand_id = ?)
@@ -136,7 +147,7 @@ async fn show(
     );
 
     let rows = sqlx::query_as::<_, InventoryRow>(&sql)
-        .bind(target_user_id)
+        .bind(target_ledger_id)
         .bind(&q_trim)
         .bind(&like)
         .bind(&like)
@@ -159,9 +170,9 @@ async fn show(
         .collect();
 
     let brand_options = sqlx::query_as::<_, BrandRow>(
-        "SELECT id, name FROM brands WHERE owner_user_id = ? ORDER BY name",
+        "SELECT id, name FROM brands WHERE ledger_id = ? ORDER BY name",
     )
-    .bind(target_user_id)
+    .bind(target_ledger_id)
     .fetch_all(&state.db)
     .await
     .unwrap_or_default()
@@ -227,5 +238,8 @@ async fn show(
         sort_links,
         owner_display_name,
         target_user_id,
+        ledgers,
+        is_own,
+        ledger_switch_redirect: "/inventory",
     }
 }

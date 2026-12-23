@@ -13,6 +13,7 @@
     <a class="button button--add" href="/brands/new">ブランドを追加</a>
     {% endif %}
   </div>
+  {% include "_ledger_switcher.html" %}
   <form class="filter-bar" method="get" action="/brands">
     {% if pick_for == "flavor" %}
     <input type="hidden" name="pick_for" value="flavor">

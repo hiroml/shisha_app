@@ -96,6 +96,7 @@ async fn register_submit(
     };
 
     let _ = crate::db::bootstrap_admin(&state.db).await;
+    crate::ledger::ensure_default_ledger(&state, user_id).await;
 
     if session.insert(SESSION_USER_ID_KEY, user_id).await.is_err() {
         return RegisterTemplate {

@@ -1,4 +1,5 @@
 use crate::auth::CurrentUser;
+use crate::ledger::{self, LedgerOption};
 use crate::models::FlavorKind;
 use crate::state::AppState;
 use askama::Template;
@@ -8,6 +9,7 @@ use axum::response::Redirect;
 use axum::routing::{get, post};
 use axum::{Form, Router};
 use serde::Deserialize;
+use tower_sessions::Session;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -63,6 +65,7 @@ pub struct MixSearchQuery {
     #[serde(default)]
     kind: String,
     user_id: Option<i64>,
+    ledger_id: Option<i64>,
 }
 
 #[derive(Template)]
@@ -75,15 +78,23 @@ struct MixesListTemplate {
     kind_options: Vec<KindOption>,
     owner_display_name: Option<String>,
     target_user_id: i64,
+    ledgers: Vec<LedgerOption>,
+    is_own: bool,
+    ledger_switch_redirect: &'static str,
 }
 
 async fn list(
     current_user: CurrentUser,
     State(state): State<AppState>,
+    session: Session,
     Query(query): Query<MixSearchQuery>,
 ) -> impl IntoResponse {
     let target_user_id = query.user_id.unwrap_or(current_user.id);
     let is_own = target_user_id == current_user.id;
+    let target_ledger_id =
+        ledger::resolve_target_ledger_id(&session, &state, target_user_id, is_own, query.ledger_id)
+            .await;
+    let ledgers = ledger::ledger_options(&state, target_user_id, target_ledger_id).await;
 
     let q_trim = query.q.trim().to_string();
     let like = format!("%{q_trim}%");
@@ -93,7 +104,7 @@ async fn list(
         "SELECT DISTINCT m.id, m.name,
                 (SELECT AVG(rating) FROM mix_ratings WHERE mix_id = m.id) AS avg_rating
          FROM mixes m
-         WHERE m.owner_user_id = ?
+         WHERE m.ledger_id = ?
            AND (? = '' OR m.name LIKE ? OR m.notes LIKE ? OR EXISTS (
                  SELECT 1 FROM mix_flavors mf JOIN flavors f ON f.id = mf.flavor_id JOIN brands b ON b.id = f.brand_id
                  WHERE mf.mix_id = m.id AND (f.name LIKE ? OR b.name LIKE ?)))
@@ -105,7 +116,7 @@ async fn list(
                  WHERE mf.mix_id = m.id AND f.flavor_kind = ?))
          ORDER BY m.name",
     )
-    .bind(target_user_id)
+    .bind(target_ledger_id)
     .bind(&q_trim)
     .bind(&like)
     .bind(&like)
@@ -142,9 +153,9 @@ async fn list(
     }
 
     let brands = sqlx::query_as::<_, BrandRow>(
-        "SELECT id, name FROM brands WHERE owner_user_id = ? ORDER BY name",
+        "SELECT id, name FROM brands WHERE ledger_id = ? ORDER BY name",
     )
-    .bind(target_user_id)
+    .bind(target_ledger_id)
     .fetch_all(&state.db)
     .await
     .unwrap_or_default();
@@ -187,6 +198,9 @@ async fn list(
         kind_options,
         owner_display_name,
         target_user_id,
+        ledgers,
+        is_own,
+        ledger_switch_redirect: "/mixes",
     }
 }
 
@@ -211,12 +225,12 @@ struct MixNewTemplate {
     flavor_options: Vec<FlavorCheckOption>,
 }
 
-async fn load_flavor_options(state: &AppState, owner_user_id: i64) -> Vec<FlavorCheckOption> {
+async fn load_flavor_options(state: &AppState, ledger_id: i64) -> Vec<FlavorCheckOption> {
     sqlx::query_as::<_, FlavorRow>(
         "SELECT f.id, f.name, b.name AS brand_name FROM flavors f JOIN brands b ON b.id = f.brand_id
-         WHERE f.owner_user_id = ? ORDER BY b.name, f.name",
+         WHERE f.ledger_id = ? ORDER BY b.name, f.name",
     )
-    .bind(owner_user_id)
+    .bind(ledger_id)
     .fetch_all(&state.db)
     .await
     .unwrap_or_default()
@@ -229,19 +243,26 @@ async fn load_flavor_options(state: &AppState, owner_user_id: i64) -> Vec<Flavor
     .collect()
 }
 
-async fn new_form(current_user: CurrentUser, State(state): State<AppState>) -> impl IntoResponse {
+async fn new_form(
+    current_user: CurrentUser,
+    State(state): State<AppState>,
+    session: Session,
+) -> impl IntoResponse {
+    let ledger_id = ledger::active_ledger_id(&session, &state, current_user.id).await;
     MixNewTemplate {
         display_name: current_user.display_name,
         error: None,
-        flavor_options: load_flavor_options(&state, current_user.id).await,
+        flavor_options: load_flavor_options(&state, ledger_id).await,
     }
 }
 
 async fn create(
     current_user: CurrentUser,
     State(state): State<AppState>,
+    session: Session,
     mut multipart: Multipart,
 ) -> askama_axum::Response {
+    let ledger_id = ledger::active_ledger_id(&session, &state, current_user.id).await;
     let mut name = String::new();
     let mut notes = String::new();
     let mut flavor_ids: Vec<i64> = Vec::new();
@@ -284,7 +305,7 @@ async fn create(
         return MixNewTemplate {
             display_name: current_user.display_name,
             error: Some("ミックス名を入力してください。".to_string()),
-            flavor_options: load_flavor_options(&state, current_user.id).await,
+            flavor_options: load_flavor_options(&state, ledger_id).await,
         }
         .into_response();
     }
@@ -292,7 +313,7 @@ async fn create(
         return MixNewTemplate {
             display_name: current_user.display_name,
             error: Some("使用するフレーバーを1つ以上選択してください。".to_string()),
-            flavor_options: load_flavor_options(&state, current_user.id).await,
+            flavor_options: load_flavor_options(&state, ledger_id).await,
         }
         .into_response();
     }
@@ -303,12 +324,15 @@ async fn create(
         Some(notes.trim().to_string())
     };
 
-    let result = sqlx::query("INSERT INTO mixes (owner_user_id, name, notes) VALUES (?, ?, ?)")
-        .bind(current_user.id)
-        .bind(&name)
-        .bind(&notes_opt)
-        .execute(&state.db)
-        .await;
+    let result = sqlx::query(
+        "INSERT INTO mixes (owner_user_id, ledger_id, name, notes) VALUES (?, ?, ?, ?)",
+    )
+    .bind(current_user.id)
+    .bind(ledger_id)
+    .bind(&name)
+    .bind(&notes_opt)
+    .execute(&state.db)
+    .await;
 
     let mix_id = match result {
         Ok(res) => res.last_insert_rowid(),
@@ -316,7 +340,7 @@ async fn create(
             return MixNewTemplate {
                 display_name: current_user.display_name,
                 error: Some("同名のミックスが既に登録されています。".to_string()),
-                flavor_options: load_flavor_options(&state, current_user.id).await,
+                flavor_options: load_flavor_options(&state, ledger_id).await,
             }
             .into_response()
         }

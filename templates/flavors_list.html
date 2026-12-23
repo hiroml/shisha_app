@@ -11,6 +11,7 @@
     <a class="button button--add" href="/flavors/new">フレーバーを追加</a>
     {% endif %}
   </div>
+  {% include "_ledger_switcher.html" %}
   <form class="filter-bar" method="get" action="/flavors">
     {% if owner_display_name.is_some() %}
     <input type="hidden" name="user_id" value="{{ target_user_id }}">

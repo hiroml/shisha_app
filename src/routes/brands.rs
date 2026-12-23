@@ -1,5 +1,6 @@
 use crate::auth::CurrentUser;
 use crate::image_upload::save_uploaded_image;
+use crate::ledger::{self, LedgerOption};
 use crate::models::{none_if_empty, Brand, FlavorKind};
 use crate::state::AppState;
 use askama::Template;
@@ -9,6 +10,7 @@ use axum::response::Redirect;
 use axum::routing::get;
 use axum::Router;
 use serde::Deserialize;
+use tower_sessions::Session;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -25,6 +27,7 @@ pub struct ListQuery {
     #[serde(default)]
     region: String,
     user_id: Option<i64>,
+    ledger_id: Option<i64>,
     #[serde(default)]
     pick_for: String,
 }
@@ -38,15 +41,24 @@ struct BrandsListTemplate {
     q: String,
     region: String,
     pick_for: String,
+    ledgers: Vec<LedgerOption>,
+    is_own: bool,
+    target_user_id: i64,
+    ledger_switch_redirect: &'static str,
 }
 
 async fn list(
     current_user: CurrentUser,
     State(state): State<AppState>,
+    session: Session,
     Query(query): Query<ListQuery>,
 ) -> impl IntoResponse {
     let target_user_id = query.user_id.unwrap_or(current_user.id);
     let is_own = target_user_id == current_user.id;
+    let target_ledger_id =
+        ledger::resolve_target_ledger_id(&session, &state, target_user_id, is_own, query.ledger_id)
+            .await;
+    let ledgers = ledger::ledger_options(&state, target_user_id, target_ledger_id).await;
 
     let q_trim = query.q.trim().to_string();
     let like = format!("%{q_trim}%");
@@ -55,12 +67,12 @@ async fn list(
 
     let brands = sqlx::query_as::<_, Brand>(
         "SELECT id, owner_user_id, name, logo_image_path, region, reading, primary_kind, description FROM brands
-         WHERE owner_user_id = ?
+         WHERE ledger_id = ?
            AND (? = '' OR name LIKE ? OR reading LIKE ?)
            AND (? = '' OR region LIKE ?)
          ORDER BY name",
     )
-    .bind(target_user_id)
+    .bind(target_ledger_id)
     .bind(&q_trim)
     .bind(&like)
     .bind(&like)
@@ -89,6 +101,10 @@ async fn list(
         q: query.q,
         region: query.region,
         pick_for: query.pick_for,
+        ledgers,
+        is_own,
+        target_user_id,
+        ledger_switch_redirect: "/brands",
     }
 }
 
@@ -166,6 +182,7 @@ async fn new_form(current_user: CurrentUser) -> impl IntoResponse {
 async fn create(
     current_user: CurrentUser,
     State(state): State<AppState>,
+    session: Session,
     mut multipart: Multipart,
 ) -> impl IntoResponse {
     let mut name = String::new();
@@ -244,10 +261,13 @@ async fn create(
         return make_error_template(e, name, region, reading, description).into_response();
     }
 
+    let active_ledger_id = ledger::active_ledger_id(&session, &state, current_user.id).await;
+
     let result = sqlx::query(
-        "INSERT INTO brands (owner_user_id, name, logo_image_path, region, reading, primary_kind, description) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO brands (owner_user_id, ledger_id, name, logo_image_path, region, reading, primary_kind, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(current_user.id)
+    .bind(active_ledger_id)
     .bind(&name)
     .bind(&logo_path)
     .bind(&region_opt)

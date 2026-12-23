@@ -1,5 +1,6 @@
 use crate::auth::CurrentUser;
 use crate::image_upload::save_uploaded_image;
+use crate::ledger::{self, LedgerOption};
 use crate::models::{none_if_empty, remaining_band, FlavorKind, TasteTag};
 use crate::state::AppState;
 use askama::Template;
@@ -9,6 +10,7 @@ use axum::response::Redirect;
 use axum::routing::{get, post};
 use axum::{Form, Router};
 use serde::Deserialize;
+use tower_sessions::Session;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -57,6 +59,7 @@ pub struct FlavorSearchQuery {
     taste_tag: String,
     brand_id: Option<i64>,
     user_id: Option<i64>,
+    ledger_id: Option<i64>,
 }
 
 struct KindOption {
@@ -88,15 +91,23 @@ struct FlavorsListTemplate {
     brand_options: Vec<BrandFilterOption>,
     owner_display_name: Option<String>,
     target_user_id: i64,
+    ledgers: Vec<LedgerOption>,
+    is_own: bool,
+    ledger_switch_redirect: &'static str,
 }
 
 async fn list(
     current_user: CurrentUser,
     State(state): State<AppState>,
+    session: Session,
     Query(query): Query<FlavorSearchQuery>,
 ) -> impl IntoResponse {
     let target_user_id = query.user_id.unwrap_or(current_user.id);
     let is_own = target_user_id == current_user.id;
+    let target_ledger_id =
+        ledger::resolve_target_ledger_id(&session, &state, target_user_id, is_own, query.ledger_id)
+            .await;
+    let ledgers = ledger::ledger_options(&state, target_user_id, target_ledger_id).await;
 
     let like = format!("%{}%", query.q.trim());
     let kind_filter = query.kind.trim().to_string();
@@ -107,7 +118,7 @@ async fn list(
         "SELECT f.id, f.name, f.box_image_path, f.flavor_kind, f.remaining_percent, b.name AS brand_name
          FROM flavors f
          JOIN brands b ON b.id = f.brand_id
-         WHERE f.owner_user_id = ?
+         WHERE f.ledger_id = ?
            AND (? = '' OR f.name LIKE ? OR b.name LIKE ? OR f.notes LIKE ? OR f.reading LIKE ? OR b.reading LIKE ?)
            AND (? = '' OR f.flavor_kind = ?)
            AND (? IS NULL OR f.brand_id = ?)
@@ -115,7 +126,7 @@ async fn list(
                  SELECT 1 FROM flavor_taste_tags ftt WHERE ftt.flavor_id = f.id AND ftt.taste_tag = ?))
          ORDER BY f.name",
     )
-    .bind(target_user_id)
+    .bind(target_ledger_id)
     .bind(&q_trim)
     .bind(&like)
     .bind(&like)
@@ -151,9 +162,9 @@ async fn list(
         .collect();
 
     let brand_options = sqlx::query_as::<_, BrandRow>(
-        "SELECT id, name FROM brands WHERE owner_user_id = ? ORDER BY name",
+        "SELECT id, name FROM brands WHERE ledger_id = ? ORDER BY name",
     )
-    .bind(target_user_id)
+    .bind(target_ledger_id)
     .fetch_all(&state.db)
     .await
     .unwrap_or_default()
@@ -186,6 +197,9 @@ async fn list(
         brand_options,
         owner_display_name,
         target_user_id,
+        ledgers,
+        is_own,
+        ledger_switch_redirect: "/flavors",
     }
 }
 
@@ -321,47 +335,64 @@ async fn flavor_new_error(
     .into_response()
 }
 
+/// ブランドIDを解決し、そのブランドが属する台帳IDも合わせて返す
+/// （新規フレーバーは選択/新規作成したブランドと同じ台帳に属する）。
 async fn resolve_brand_id(
     state: &AppState,
     owner_user_id: i64,
+    active_ledger_id: i64,
     selected_brand_id: Option<i64>,
     new_brand_name: &str,
-) -> Result<i64, String> {
+) -> Result<(i64, i64), String> {
     let new_brand_name = new_brand_name.trim();
     if !new_brand_name.is_empty() {
-        let result = sqlx::query("INSERT INTO brands (owner_user_id, name) VALUES (?, ?)")
-            .bind(owner_user_id)
-            .bind(new_brand_name)
-            .execute(&state.db)
-            .await;
+        let result =
+            sqlx::query("INSERT INTO brands (owner_user_id, ledger_id, name) VALUES (?, ?, ?)")
+                .bind(owner_user_id)
+                .bind(active_ledger_id)
+                .bind(new_brand_name)
+                .execute(&state.db)
+                .await;
         return match result {
-            Ok(res) => Ok(res.last_insert_rowid()),
+            Ok(res) => Ok((res.last_insert_rowid(), active_ledger_id)),
             Err(_) => {
                 let existing = sqlx::query_as::<_, (i64,)>(
-                    "SELECT id FROM brands WHERE owner_user_id = ? AND name = ?",
+                    "SELECT id FROM brands WHERE ledger_id = ? AND name = ?",
                 )
-                .bind(owner_user_id)
+                .bind(active_ledger_id)
                 .bind(new_brand_name)
                 .fetch_optional(&state.db)
                 .await
                 .ok()
                 .flatten();
                 existing
-                    .map(|(id,)| id)
+                    .map(|(id,)| (id, active_ledger_id))
                     .ok_or_else(|| "ブランドの登録に失敗しました。".to_string())
             }
         };
     }
 
-    selected_brand_id
-        .ok_or_else(|| "ブランドを選択するか、新しいブランド名を入力してください。".to_string())
+    let Some(brand_id) = selected_brand_id else {
+        return Err("ブランドを選択するか、新しいブランド名を入力してください。".to_string());
+    };
+    sqlx::query_as::<_, (i64,)>("SELECT ledger_id FROM brands WHERE id = ? AND owner_user_id = ?")
+        .bind(brand_id)
+        .bind(owner_user_id)
+        .fetch_optional(&state.db)
+        .await
+        .ok()
+        .flatten()
+        .map(|(ledger_id,)| (brand_id, ledger_id))
+        .ok_or_else(|| "選択したブランドが見つかりません。".to_string())
 }
 
 async fn create(
     current_user: CurrentUser,
     State(state): State<AppState>,
+    session: Session,
     mut multipart: axum::extract::Multipart,
 ) -> askama_axum::Response {
+    let ledger_id = ledger::active_ledger_id(&session, &state, current_user.id).await;
     let mut input = FlavorFormInput::default();
     let mut box_image_path: Option<String> = None;
     let mut upload_error: Option<String> = None;
@@ -419,24 +450,26 @@ async fn create(
         return flavor_new_error(&state, &current_user, &input, e).await;
     }
 
-    let resolved_brand_id = match resolve_brand_id(
+    let (resolved_brand_id, resolved_ledger_id) = match resolve_brand_id(
         &state,
         current_user.id,
+        ledger_id,
         input.brand_id,
         &input.new_brand_name,
     )
     .await
     {
-        Ok(id) => id,
+        Ok(ids) => ids,
         Err(e) => return flavor_new_error(&state, &current_user, &input, e).await,
     };
 
     let reading_opt = none_if_empty(&input.reading);
 
     let result = sqlx::query(
-        "INSERT INTO flavors (owner_user_id, brand_id, name, box_image_path, flavor_kind, reading) VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO flavors (owner_user_id, ledger_id, brand_id, name, box_image_path, flavor_kind, reading) VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(current_user.id)
+    .bind(resolved_ledger_id)
     .bind(resolved_brand_id)
     .bind(&input.name)
     .bind(&box_image_path)

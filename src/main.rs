@@ -1,6 +1,7 @@
 mod auth;
 pub mod db;
 mod image_upload;
+mod ledger;
 mod models;
 mod routes;
 mod state;
@@ -51,6 +52,7 @@ async fn main() {
         .merge(routes::users::router())
         .merge(routes::admin::router())
         .merge(routes::inventory::router())
+        .merge(routes::ledgers::router())
         .nest_service("/static", ServeDir::new("static"))
         .nest_service("/uploads", ServeDir::new(upload_dir))
         .with_state(state)

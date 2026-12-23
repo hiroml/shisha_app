@@ -10,6 +10,7 @@
     <h2>在庫管理</h2>
     {% endif %}
   </div>
+  {% include "_ledger_switcher.html" %}
   <form class="filter-bar" method="get" action="/inventory">
     {% if owner_display_name.is_some() %}
     <input type="hidden" name="user_id" value="{{ target_user_id }}">
