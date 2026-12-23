@@ -3,6 +3,122 @@
 {% block nav %}{% include "_nav.html" %}{% endblock %}
 {% block content %}
 <section>
-  <p>ようこそ、{{ display_name }} さん。</p>
+  <p>ようこそ、{{ display_name }} さん。（現在の台帳: {{ ledger_name }}）</p>
+
+  <h3>稼働状況</h3>
+  <div class="card-grid">
+    <div class="card">
+      <div class="card-body">
+        <div class="card-meta">ブランド数</div>
+        <div class="stat-number">{{ brand_count }}</div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-body">
+        <div class="card-meta">フレーバー数</div>
+        <div class="stat-number">{{ flavor_count }}</div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-body">
+        <div class="card-meta">ミックス数</div>
+        <div class="stat-number">{{ mix_count }}</div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-body">
+        <div class="card-meta">残量少なめ（20%未満）</div>
+        <div class="stat-number">{{ low_stock_count }}</div>
+      </div>
+    </div>
+  </div>
+
+  <h3>最近の更新</h3>
+  <div class="card-grid">
+    {% for item in recent_activity %}
+    <a class="card" href="/flavors/{{ item.id }}">
+      <div class="card-body">
+        <div>{{ item.name }}</div>
+        <div class="battery battery--{{ item.remaining_band() }}">
+          <div class="battery-fill" style="width: {{ item.remaining_percent_rounded() }}%"></div>
+        </div>
+        <div class="card-meta">{{ item.remaining_percent_rounded() }}%</div>
+        <div class="card-meta">{{ item.updated_at }}</div>
+      </div>
+    </a>
+    {% endfor %}
+    {% if recent_activity.is_empty() %}
+    <p>まだ更新履歴がありません。</p>
+    {% endif %}
+  </div>
+
+  <h3>おすすめフレーバー（まだ評価していないもの）</h3>
+  <div class="card-grid">
+    {% for flavor in recommended_flavors %}
+    <a class="card" href="/flavors/{{ flavor.id }}">
+      {% if let Some(path) = flavor.box_image_path %}
+      <img class="card-image" src="/uploads/{{ path }}" alt="{{ flavor.name }}">
+      {% else %}
+      <div class="card-image card-image--placeholder">{{ flavor.name }}</div>
+      {% endif %}
+      <div class="card-body">{{ flavor.name }}</div>
+    </a>
+    {% endfor %}
+    {% if recommended_flavors.is_empty() %}
+    <p>おすすめできるフレーバーがありません。</p>
+    {% endif %}
+  </div>
+
+  <h3>評価ランキング（全ユーザー）</h3>
+  <div class="card-grid">
+    <div class="card">
+      <div class="card-body">
+        <strong>フレーバー</strong>
+        <ol>
+          {% for f in top_flavors %}
+          <li><a href="/flavors/{{ f.id }}">{{ f.brand_name }} / {{ f.name }}</a> — {{ "{:.1}"|format(f.avg_rating) }}（{{ f.rating_count }}人）</li>
+          {% endfor %}
+          {% if top_flavors.is_empty() %}
+          <li>まだ評価がありません。</li>
+          {% endif %}
+        </ol>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-body">
+        <strong>ミックス</strong>
+        <ol>
+          {% for m in top_mixes %}
+          <li><a href="/mixes/{{ m.id }}">{{ m.name }}</a> — {{ "{:.1}"|format(m.avg_rating) }}（{{ m.rating_count }}人）</li>
+          {% endfor %}
+          {% if top_mixes.is_empty() %}
+          <li>まだ評価がありません。</li>
+          {% endif %}
+        </ol>
+      </div>
+    </div>
+  </div>
+
+  <h3>掲示板</h3>
+  <form method="post" action="/posts" class="auth-form">
+    <textarea name="body" placeholder="シーシャに関する投稿をどうぞ" required></textarea>
+    <button class="button" type="submit">投稿する</button>
+  </form>
+  <div class="comments">
+    {% for post in posts %}
+    <div class="comment">
+      <div class="comment-meta">{{ post.display_name }}<span class="card-meta">{{ post.created_at }}</span></div>
+      <p>{{ post.body }}</p>
+      {% if post.is_mine %}
+      <form method="post" action="/posts/{{ post.id }}/delete" class="inline-form">
+        <button type="submit">削除</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endfor %}
+    {% if posts.is_empty() %}
+    <p>まだ投稿がありません。</p>
+    {% endif %}
+  </div>
 </section>
 {% endblock %}

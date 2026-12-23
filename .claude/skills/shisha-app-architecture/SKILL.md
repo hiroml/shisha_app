@@ -69,5 +69,9 @@ description: Shisha Cellar（自宅シーシャフレーバー管理アプリ）
 - `/admin`（`src/routes/admin.rs`）は`current_user.is_admin`で自前にガードする（`CurrentUser`抽出だけではログイン確認のみでadmin判定はしないため、ハンドラ内で`if !current_user.is_admin { return Redirect::to("/") }`を必ず書く）。
 - `/users`（他ユーザー閲覧用の一覧・プロフィール）は admin ガードの対象外。データ共有モデルの根幹機能なので混同しないこと。
 
+## ホーム画面（実装済み）
+- `/`（`src/routes/home.rs`）は常に「自分の現在の台帳」（セッション）を対象に表示する。稼働状況（ブランド/フレーバー/ミックス数・残量20%未満の件数）、最近更新したフレーバー、まだ評価していないフレーバーのおすすめ、評価ランキング（フレーバー・ミックスとも全ユーザー・全台帳横断、ミックスは`is_public = 1`のみ対象）、掲示板（`posts`テーブル、全ユーザー共通・最新20件、本人のみ削除可）を表示する。
+- 掲示板はスレッド返信なしのフラットな投稿一覧。新しい機能を足す場合もこの範囲を超える前に設計を確認すること。
+
 ## 詳細は
 要件の全文は `docs/requirements.md` を参照。開発・デプロイ手順は `.claude/skills/shisha-app-workflow/SKILL.md` を参照。
