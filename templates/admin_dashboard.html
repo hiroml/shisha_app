@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}管理者ダッシュボード{% endblock %}
+{% block nav %}{% include "_nav.html" %}{% endblock %}
+{% block content %}
+<section>
+  <h2>管理者ダッシュボード</h2>
+  <div class="card-grid">
+    <div class="card">
+      <div class="card-body">
+        <div class="card-meta">ユーザー数</div>
+        <div class="stat-number">{{ user_count }}</div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-body">
+        <div class="card-meta">ブランド数</div>
+        <div class="stat-number">{{ brand_count }}</div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-body">
+        <div class="card-meta">フレーバー数</div>
+        <div class="stat-number">{{ flavor_count }}</div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-body">
+        <div class="card-meta">ミックス数</div>
+        <div class="stat-number">{{ mix_count }}</div>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}

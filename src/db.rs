@@ -13,5 +13,19 @@ pub async fn init_pool() -> Result<SqlitePool, sqlx::Error> {
         .connect_with(options)
         .await?;
     sqlx::migrate!("./migrations").run(&pool).await?;
+    bootstrap_admin(&pool).await?;
     Ok(pool)
+}
+
+/// 管理者が1人もいない場合、最も古いユーザーを管理者に昇格させる。
+/// アプリ起動時（既存DB向け）と、ユーザー登録直後（新規DB向け）の両方で呼び出す。
+pub async fn bootstrap_admin(pool: &SqlitePool) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE users SET is_admin = 1
+         WHERE id = (SELECT MIN(id) FROM users)
+           AND NOT EXISTS (SELECT 1 FROM users WHERE is_admin = 1)",
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
 }

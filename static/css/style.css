@@ -214,6 +214,10 @@ main {
   font-size: 0.8rem;
   opacity: 0.75;
 }
+.stat-number {
+  font-size: 2rem;
+  font-weight: bold;
+}
 .mix-thumbs {
   display: grid;
   grid-template-columns: repeat(2, 1fr);

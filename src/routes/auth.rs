@@ -95,6 +95,8 @@ async fn register_submit(
         }
     };
 
+    let _ = crate::db::bootstrap_admin(&state.db).await;
+
     if session.insert(SESSION_USER_ID_KEY, user_id).await.is_err() {
         return RegisterTemplate {
             error: Some("内部エラーが発生しました。".to_string()),

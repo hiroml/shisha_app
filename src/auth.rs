@@ -28,11 +28,11 @@ pub fn verify_password(password: &str, password_hash: &str) -> bool {
 
 #[derive(Clone, sqlx::FromRow)]
 pub struct CurrentUser {
-    #[allow(dead_code)]
     pub id: i64,
     #[allow(dead_code)]
     pub username: String,
     pub display_name: String,
+    pub is_admin: bool,
 }
 
 #[async_trait]
@@ -54,7 +54,7 @@ impl FromRequestParts<AppState> for CurrentUser {
             .ok_or_else(|| Redirect::to("/login"))?;
 
         sqlx::query_as::<_, CurrentUser>(
-            "SELECT id, username, display_name FROM users WHERE id = ?",
+            "SELECT id, username, display_name, is_admin FROM users WHERE id = ?",
         )
         .bind(user_id)
         .fetch_optional(&state.db)
