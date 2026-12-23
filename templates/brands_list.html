@@ -4,26 +4,53 @@
 {% block content %}
 <section>
   <div class="page-header">
-    {% if let Some(owner) = owner_display_name %}
+    {% if pick_for == "flavor" %}
+    <h2>ブランドを選択</h2>
+    {% else if let Some(owner) = owner_display_name %}
     <h2>{{ owner }} さんのブランド一覧</h2>
     {% else %}
     <h2>ブランド一覧</h2>
-    <a class="button" href="/brands/new">ブランドを追加</a>
+    <a class="button button--add" href="/brands/new">ブランドを追加</a>
     {% endif %}
   </div>
+  <form class="filter-bar" method="get" action="/brands">
+    {% if pick_for == "flavor" %}
+    <input type="hidden" name="pick_for" value="flavor">
+    {% endif %}
+    <label>
+      ブランド名・よみがな
+      <input type="text" name="q" value="{{ q }}" placeholder="ブランド名で検索">
+    </label>
+    <label>
+      地域
+      <input type="text" name="region" value="{{ region }}" placeholder="例: 中東">
+    </label>
+    <button class="button" type="submit">検索</button>
+  </form>
   <div class="card-grid">
+    {% if pick_for == "flavor" %}
+    <a class="card" href="/flavors/new">
+      <div class="card-image card-image--placeholder">＋ 新規ブランドを追加</div>
+      <div class="card-body">新規ブランドを追加</div>
+    </a>
+    {% endif %}
     {% for brand in brands %}
-    <a class="card" href="/brands/{{ brand.id }}">
+    <a class="card" href="{% if pick_for == "flavor" %}/flavors/new?brand_id={{ brand.id }}{% else %}/brands/{{ brand.id }}{% endif %}">
       {% if let Some(path) = brand.logo_image_path %}
       <img class="card-image" src="/uploads/{{ path }}" alt="{{ brand.name }}のロゴ">
       {% else %}
       <div class="card-image card-image--placeholder">{{ brand.name }}</div>
       {% endif %}
-      <div class="card-body">{{ brand.name }}</div>
+      <div class="card-body">
+        <div>{{ brand.name }}</div>
+        {% if let Some(region) = brand.region %}
+        <div class="card-meta">{{ region }}</div>
+        {% endif %}
+      </div>
     </a>
     {% endfor %}
     {% if brands.is_empty() %}
-    <p>まだブランドが登録されていません。</p>
+    <p>該当するブランドがありません。</p>
     {% endif %}
   </div>
 </section>

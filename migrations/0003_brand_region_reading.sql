@@ -1,0 +1,3 @@
+ALTER TABLE brands ADD COLUMN region TEXT;
+ALTER TABLE brands ADD COLUMN reading TEXT;
+ALTER TABLE flavors ADD COLUMN reading TEXT;

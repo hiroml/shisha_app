@@ -1,5 +1,14 @@
 use serde::{Deserialize, Serialize};
 
+pub fn none_if_empty(s: &str) -> Option<String> {
+    let trimmed = s.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum FlavorKind {
@@ -148,4 +157,6 @@ pub struct Brand {
     pub owner_user_id: i64,
     pub name: String,
     pub logo_image_path: Option<String>,
+    pub region: Option<String>,
+    pub reading: Option<String>,
 }

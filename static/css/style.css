@@ -72,6 +72,9 @@ body {
   color: var(--accent);
   font-weight: bold;
 }
+.app-nav a:hover {
+  color: var(--accent);
+}
 .app-nav-user {
   margin-left: auto;
   white-space: nowrap;
@@ -165,6 +168,10 @@ main {
   background: var(--card-bg);
   color: var(--fg);
   border: 1px solid var(--border);
+}
+.button--add {
+  min-width: 160px;
+  text-align: center;
 }
 .card-grid {
   display: grid;
@@ -310,6 +317,35 @@ main {
   color: #fff;
   border-color: var(--accent);
 }
+.edit-panel {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  margin-bottom: 1.5rem;
+  max-width: 420px;
+}
+.edit-panel summary {
+  cursor: pointer;
+  font-weight: bold;
+}
+.edit-panel form {
+  margin-top: 1rem;
+}
+.edit-panel label {
+  display: block;
+  margin-bottom: 1rem;
+}
+.edit-panel input[type="text"],
+.edit-panel input[type="file"] {
+  display: block;
+  width: 100%;
+  margin-top: 0.3rem;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--card-bg);
+  color: var(--fg);
+}
 .kind-toggle {
   display: flex;
   gap: 0.5rem;
@@ -345,6 +381,73 @@ main {
   margin-right: 1rem;
   margin-bottom: 0.5rem !important;
   font-weight: normal;
+}
+.tag-toggle {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+.tag-toggle input[type="checkbox"] {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+.tag-toggle label {
+  padding: 0.4rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card-bg);
+  color: var(--fg);
+  cursor: pointer;
+  margin-bottom: 0 !important;
+  font-weight: normal;
+}
+.tag-toggle input[type="checkbox"]:checked + label {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+.selected-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin-bottom: 1rem;
+}
+.selected-brand-logo {
+  width: 40px;
+  height: 40px;
+  object-fit: cover;
+  border-radius: 4px;
+}
+.dropzone {
+  display: block;
+  position: relative;
+  border: 2px dashed var(--border);
+  border-radius: 8px;
+  padding: 1rem;
+  text-align: center;
+  cursor: pointer;
+  margin-top: 0.3rem;
+}
+.dropzone--active {
+  border-color: var(--accent);
+  background: var(--card-bg);
+}
+.dropzone input[type="file"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.dropzone-label {
+  font-size: 0.85rem;
+  opacity: 0.75;
+  pointer-events: none;
 }
 .image-preview {
   display: block;

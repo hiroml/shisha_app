@@ -1,6 +1,6 @@
 use crate::auth::CurrentUser;
 use crate::image_upload::save_uploaded_image;
-use crate::models::{FlavorKind, RemainingLevel, TasteTag};
+use crate::models::{none_if_empty, FlavorKind, RemainingLevel, TasteTag};
 use crate::state::AppState;
 use askama::Template;
 use askama_axum::IntoResponse;
@@ -18,6 +18,7 @@ pub fn router() -> Router<AppState> {
         .route("/flavors/:id/remaining", post(update_remaining))
         .route("/flavors/:id/rating", post(update_rating))
         .route("/flavors/:id/notes", post(update_notes))
+        .route("/flavors/:id/edit", post(update_details))
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -103,7 +104,7 @@ async fn list(
          FROM flavors f
          JOIN brands b ON b.id = f.brand_id
          WHERE f.owner_user_id = ?
-           AND (? = '' OR f.name LIKE ? OR b.name LIKE ? OR f.notes LIKE ?)
+           AND (? = '' OR f.name LIKE ? OR b.name LIKE ? OR f.notes LIKE ? OR f.reading LIKE ? OR b.reading LIKE ?)
            AND (? = '' OR f.flavor_kind = ?)
            AND (? IS NULL OR f.brand_id = ?)
            AND (? = '' OR EXISTS (
@@ -112,6 +113,8 @@ async fn list(
     )
     .bind(target_user_id)
     .bind(&q_trim)
+    .bind(&like)
+    .bind(&like)
     .bind(&like)
     .bind(&like)
     .bind(&like)
@@ -188,10 +191,10 @@ struct BrandRow {
     name: String,
 }
 
-struct BrandOption {
+struct SelectedBrandInfo {
     id: i64,
     name: String,
-    selected: bool,
+    logo_image_path: Option<String>,
 }
 
 struct KindFormOption {
@@ -214,6 +217,7 @@ pub struct NewFlavorQuery {
 #[derive(Default)]
 struct FlavorFormInput {
     name: String,
+    reading: String,
     new_brand_name: String,
     brand_id: Option<i64>,
     flavor_kind: String,
@@ -226,31 +230,33 @@ struct FlavorNewTemplate {
     display_name: String,
     error: Option<String>,
     name: String,
+    reading: String,
     new_brand_name: String,
-    brand_options: Vec<BrandOption>,
+    selected_brand: Option<SelectedBrandInfo>,
     kind_options: Vec<KindFormOption>,
     taste_tag_options: Vec<TasteTagOption>,
 }
 
-async fn load_brand_options(
+async fn load_selected_brand(
     state: &AppState,
     owner_user_id: i64,
-    selected_brand_id: Option<i64>,
-) -> Vec<BrandOption> {
-    sqlx::query_as::<_, BrandRow>(
-        "SELECT id, name FROM brands WHERE owner_user_id = ? ORDER BY name",
+    brand_id: Option<i64>,
+) -> Option<SelectedBrandInfo> {
+    let brand_id = brand_id?;
+    sqlx::query_as::<_, (i64, String, Option<String>)>(
+        "SELECT id, name, logo_image_path FROM brands WHERE id = ? AND owner_user_id = ?",
     )
+    .bind(brand_id)
     .bind(owner_user_id)
-    .fetch_all(&state.db)
+    .fetch_optional(&state.db)
     .await
-    .unwrap_or_default()
-    .into_iter()
-    .map(|b| BrandOption {
-        selected: Some(b.id) == selected_brand_id,
-        id: b.id,
-        name: b.name,
+    .ok()
+    .flatten()
+    .map(|(id, name, logo_image_path)| SelectedBrandInfo {
+        id,
+        name,
+        logo_image_path,
     })
-    .collect()
 }
 
 fn kind_form_options(selected_kind: &str) -> Vec<KindFormOption> {
@@ -284,8 +290,9 @@ async fn new_form(
         display_name: current_user.display_name,
         error: None,
         name: String::new(),
+        reading: String::new(),
         new_brand_name: String::new(),
-        brand_options: load_brand_options(&state, current_user.id, query.brand_id).await,
+        selected_brand: load_selected_brand(&state, current_user.id, query.brand_id).await,
         kind_options: kind_form_options(""),
         taste_tag_options: taste_tag_options(&[]),
     }
@@ -301,8 +308,9 @@ async fn flavor_new_error(
         display_name: current_user.display_name.clone(),
         error: Some(message),
         name: input.name.clone(),
+        reading: input.reading.clone(),
         new_brand_name: input.new_brand_name.clone(),
-        brand_options: load_brand_options(state, current_user.id, input.brand_id).await,
+        selected_brand: load_selected_brand(state, current_user.id, input.brand_id).await,
         kind_options: kind_form_options(&input.flavor_kind),
         taste_tag_options: taste_tag_options(&input.taste_tags),
     }
@@ -365,6 +373,7 @@ async fn create(
             Some("brand_id") => {
                 input.brand_id = field.text().await.unwrap_or_default().parse().ok();
             }
+            Some("reading") => input.reading = field.text().await.unwrap_or_default(),
             Some("new_brand_name") => input.new_brand_name = field.text().await.unwrap_or_default(),
             Some("flavor_kind") => input.flavor_kind = field.text().await.unwrap_or_default(),
             Some("taste_tags") => {
@@ -418,14 +427,17 @@ async fn create(
         Err(e) => return flavor_new_error(&state, &current_user, &input, e).await,
     };
 
+    let reading_opt = none_if_empty(&input.reading);
+
     let result = sqlx::query(
-        "INSERT INTO flavors (owner_user_id, brand_id, name, box_image_path, flavor_kind) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO flavors (owner_user_id, brand_id, name, box_image_path, flavor_kind, reading) VALUES (?, ?, ?, ?, ?, ?)",
     )
     .bind(current_user.id)
     .bind(resolved_brand_id)
     .bind(&input.name)
     .bind(&box_image_path)
     .bind(kind.as_str())
+    .bind(&reading_opt)
     .execute(&state.db)
     .await;
 
@@ -468,6 +480,7 @@ struct FlavorDetailRow {
     remaining_level: i64,
     rating: Option<i64>,
     notes: Option<String>,
+    reading: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -503,6 +516,7 @@ struct FlavorShowTemplate {
     brand_id: i64,
     brand_name: String,
     box_image_path: Option<String>,
+    reading: Option<String>,
     kind_label: &'static str,
     remaining_options: Vec<RemainingOption>,
     star_filled: [bool; 5],
@@ -523,7 +537,7 @@ async fn show(
     Query(query): Query<ShowQuery>,
 ) -> impl IntoResponse {
     let flavor = sqlx::query_as::<_, FlavorDetailRow>(
-        "SELECT id, owner_user_id, brand_id, name, box_image_path, flavor_kind, remaining_level, rating, notes
+        "SELECT id, owner_user_id, brand_id, name, box_image_path, flavor_kind, remaining_level, rating, notes, reading
          FROM flavors WHERE id = ?",
     )
     .bind(id)
@@ -595,6 +609,7 @@ async fn show(
         brand_id: flavor.brand_id,
         brand_name,
         box_image_path: flavor.box_image_path,
+        reading: flavor.reading,
         kind_label: FlavorKind::from_str_opt(&flavor.flavor_kind)
             .map(|k| k.label_ja())
             .unwrap_or("-"),
@@ -689,4 +704,58 @@ async fn update_notes(
         .execute(&state.db)
         .await;
     Redirect::to(&format!("/flavors/{id}?tab=rating"))
+}
+
+async fn update_details(
+    current_user: CurrentUser,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    mut multipart: axum::extract::Multipart,
+) -> impl IntoResponse {
+    if !ensure_owner(&state, id, current_user.id).await {
+        return Redirect::to("/flavors");
+    }
+
+    let mut reading = String::new();
+    let mut remove_image = false;
+    let mut new_image_path: Option<String> = None;
+
+    loop {
+        let field = match multipart.next_field().await {
+            Ok(Some(f)) => f,
+            Ok(None) => break,
+            Err(_) => break,
+        };
+        match field.name() {
+            Some("reading") => reading = field.text().await.unwrap_or_default(),
+            Some("remove_image") => remove_image = true,
+            Some("box_image") => {
+                match save_uploaded_image(field, &state.upload_dir, "flavors").await {
+                    Ok(Some(uploaded)) => new_image_path = Some(uploaded.relative_path),
+                    Ok(None) => {}
+                    Err(e) => tracing::warn!("flavor image update failed: {e}"),
+                }
+            }
+            _ => {}
+        }
+    }
+
+    if new_image_path.is_some() || remove_image {
+        let _ = sqlx::query(
+            "UPDATE flavors SET box_image_path = ?, updated_at = datetime('now') WHERE id = ?",
+        )
+        .bind(&new_image_path)
+        .bind(id)
+        .execute(&state.db)
+        .await;
+    }
+
+    let _ =
+        sqlx::query("UPDATE flavors SET reading = ?, updated_at = datetime('now') WHERE id = ?")
+            .bind(none_if_empty(&reading))
+            .bind(id)
+            .execute(&state.db)
+            .await;
+
+    Redirect::to(&format!("/flavors/{id}?tab=info"))
 }

@@ -13,8 +13,19 @@
       <input type="text" name="name" value="{{ name }}" required autofocus>
     </label>
     <label>
-      ロゴ画像（任意、JPEG/PNG/WebP、5MBまで）
-      <input type="file" name="logo" accept="image/jpeg,image/png,image/webp" data-preview="logo-preview">
+      よみがな（任意、検索に使われます）
+      <input type="text" name="reading" value="{{ reading }}" placeholder="例: アルファーヘル">
+    </label>
+    <label>
+      地域（任意）
+      <input type="text" name="region" value="{{ region }}" placeholder="例: 中東">
+    </label>
+    <label>
+      ロゴ画像（任意、JPEG/PNG/WebP、5MBまで。ドラッグ&ドロップも可）
+      <span class="dropzone" data-dropzone="logo-input">
+        <input type="file" id="logo-input" name="logo" accept="image/jpeg,image/png,image/webp" data-preview="logo-preview">
+        <span class="dropzone-label">クリックまたはドラッグ&ドロップで画像を選択</span>
+      </span>
     </label>
     <img id="logo-preview" class="image-preview" style="display:none">
     <button type="submit">追加する</button>

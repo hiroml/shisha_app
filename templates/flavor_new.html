@@ -13,18 +13,31 @@
       <input type="text" name="name" value="{{ name }}" required autofocus>
     </label>
     <label>
-      ブランド（既存から選択）
-      <select name="brand_id">
-        <option value="">選択してください</option>
-        {% for opt in brand_options %}
-        <option value="{{ opt.id }}" {% if opt.selected %}selected{% endif %}>{{ opt.name }}</option>
-        {% endfor %}
-      </select>
+      よみがな（任意、検索に使われます）
+      <input type="text" name="reading" value="{{ reading }}">
     </label>
+
+    <label>ブランド</label>
+    {% if let Some(brand) = selected_brand %}
+    <div class="selected-brand">
+      {% if let Some(path) = brand.logo_image_path %}
+      <img class="selected-brand-logo" src="/uploads/{{ path }}" alt="{{ brand.name }}">
+      {% endif %}
+      <span>{{ brand.name }}</span>
+      <a class="button button--secondary" href="/brands?pick_for=flavor">ブランドを変更</a>
+      <input type="hidden" name="brand_id" value="{{ brand.id }}">
+    </div>
+    {% else %}
+    <div class="selected-brand">
+      <span>未選択</span>
+      <a class="button button--secondary" href="/brands?pick_for=flavor">ブランドを選択</a>
+    </div>
     <label>
-      または新しいブランド名（入力するとそちらが優先されます）
+      新しいブランド名（ブランドを選択していない場合はこちらに入力）
       <input type="text" name="new_brand_name" value="{{ new_brand_name }}">
     </label>
+    {% endif %}
+
     <label>種類</label>
     <div class="kind-toggle">
       {% for opt in kind_options %}
@@ -33,12 +46,18 @@
       {% endfor %}
     </div>
     <label>味の系統（複数選択可）</label>
-    {% for opt in taste_tag_options %}
-    <label class="checkbox-label"><input type="checkbox" name="taste_tags" value="{{ opt.value }}" {% if opt.selected %}checked{% endif %}> {{ opt.label }}</label>
-    {% endfor %}
+    <div class="tag-toggle">
+      {% for opt in taste_tag_options %}
+      <input type="checkbox" id="tag-{{ opt.value }}" name="taste_tags" value="{{ opt.value }}" {% if opt.selected %}checked{% endif %}>
+      <label for="tag-{{ opt.value }}">{{ opt.label }}</label>
+      {% endfor %}
+    </div>
     <label>
-      箱の画像（任意、JPEG/PNG/WebP、5MBまで）
-      <input type="file" name="box_image" accept="image/jpeg,image/png,image/webp" data-preview="box-image-preview">
+      箱の画像（任意、JPEG/PNG/WebP、5MBまで。ドラッグ&ドロップも可）
+      <span class="dropzone" data-dropzone="box_image-input">
+        <input type="file" id="box_image-input" name="box_image" accept="image/jpeg,image/png,image/webp" data-preview="box-image-preview">
+        <span class="dropzone-label">クリックまたはドラッグ&ドロップで画像を選択</span>
+      </span>
     </label>
     <img id="box-image-preview" class="image-preview" style="display:none">
     <button type="submit">追加する</button>

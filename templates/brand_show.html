@@ -6,12 +6,44 @@
   <div class="page-header">
     <h2>{{ brand.name }}</h2>
     {% if is_owner %}
-    <a class="button" href="/flavors/new?brand_id={{ brand.id }}">フレーバーを追加</a>
+    <a class="button button--add" href="/flavors/new?brand_id={{ brand.id }}">フレーバーを追加</a>
     {% endif %}
   </div>
   {% if let Some(path) = brand.logo_image_path %}
   <img class="detail-image" src="/uploads/{{ path }}" alt="{{ brand.name }}のロゴ">
   {% endif %}
+  {% if let Some(region) = brand.region %}
+  <p>地域: {{ region }}</p>
+  {% endif %}
+
+  {% if is_owner %}
+  <details class="edit-panel">
+    <summary>画像・地域・よみがなを編集</summary>
+    <form method="post" action="/brands/{{ brand.id }}/edit" enctype="multipart/form-data">
+      <label>
+        よみがな
+        <input type="text" name="reading" value="{% if let Some(r) = brand.reading %}{{ r }}{% endif %}">
+      </label>
+      <label>
+        地域
+        <input type="text" name="region" value="{% if let Some(r) = brand.region %}{{ r }}{% endif %}">
+      </label>
+      <label>
+        ロゴ画像を変更（任意、ドラッグ&ドロップも可）
+        <span class="dropzone" data-dropzone="logo-edit-input">
+          <input type="file" id="logo-edit-input" name="logo" accept="image/jpeg,image/png,image/webp" data-preview="logo-edit-preview">
+          <span class="dropzone-label">クリックまたはドラッグ&ドロップで画像を選択</span>
+        </span>
+      </label>
+      <img id="logo-edit-preview" class="image-preview" style="display:none">
+      {% if brand.logo_image_path.is_some() %}
+      <label class="checkbox-label"><input type="checkbox" name="remove_logo" value="1"> ロゴ画像を削除する</label>
+      {% endif %}
+      <button class="button" type="submit">保存</button>
+    </form>
+  </details>
+  {% endif %}
+
   <h3>フレーバー</h3>
   <div class="card-grid">
     {% for flavor in flavors %}
