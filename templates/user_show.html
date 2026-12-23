@@ -3,7 +3,29 @@
 {% block nav %}{% include "_nav.html" %}{% endblock %}
 {% block content %}
 <section>
-  <h2>{{ profile_display_name }} さん{% if is_self %}（自分）{% endif %}</h2>
+  <div class="page-header">
+    <div class="profile-header">
+      {% if let Some(path) = avatar_image_path %}
+      <img class="profile-avatar" src="/uploads/{{ path }}" alt="{{ profile_display_name }}">
+      {% else %}
+      <div class="profile-avatar profile-avatar--placeholder">{{ profile_display_name }}</div>
+      {% endif %}
+      <h2>{{ profile_display_name }} さん{% if is_self %}（自分）{% endif %}</h2>
+    </div>
+    {% if is_self %}
+    <a class="button button--secondary" href="/profile/edit">プロフィールを編集</a>
+    {% endif %}
+  </div>
+  {% if let Some(b) = bio %}
+  <p class="profile-bio">{{ b }}</p>
+  {% endif %}
+
+  <div class="profile-stats">
+    <div>ブランド <strong>{{ brand_count }}</strong></div>
+    <div>フレーバー <strong>{{ flavor_count }}</strong></div>
+    <div>ミックス <strong>{{ mix_count }}</strong></div>
+  </div>
+
   <div class="card-grid">
     <a class="card" href="/brands?user_id={{ profile_user_id }}">
       <div class="card-body">ブランド一覧を見る</div>
@@ -15,6 +37,23 @@
       <div class="card-body">ミックス一覧を見る</div>
     </a>
   </div>
-  <p><a href="/users">← ユーザー一覧へ戻る</a></p>
+
+  {% if !recent_flavors.is_empty() %}
+  <h3>最近更新したフレーバー</h3>
+  <div class="card-grid">
+    {% for flavor in recent_flavors %}
+    <a class="card" href="/flavors/{{ flavor.id }}">
+      {% if let Some(path) = flavor.box_image_path %}
+      <img class="card-image" src="/uploads/{{ path }}" alt="{{ flavor.name }}">
+      {% else %}
+      <div class="card-image card-image--placeholder">{{ flavor.name }}</div>
+      {% endif %}
+      <div class="card-body">{{ flavor.name }}</div>
+    </a>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <p><a class="button button--secondary" href="/users">← ユーザー一覧へ戻る</a></p>
 </section>
 {% endblock %}

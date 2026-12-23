@@ -218,6 +218,37 @@ main {
   font-size: 2rem;
   font-weight: bold;
 }
+.profile-header {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+.profile-avatar {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.profile-avatar--placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  font-size: 0.75rem;
+  text-align: center;
+  overflow: hidden;
+  padding: 0.2rem;
+}
+.profile-bio {
+  white-space: pre-wrap;
+  max-width: 600px;
+}
+.profile-stats {
+  display: flex;
+  gap: 1.5rem;
+  margin: 1rem 0 1.5rem;
+}
 .mix-thumbs {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
