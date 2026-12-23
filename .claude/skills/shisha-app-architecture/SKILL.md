@@ -20,19 +20,24 @@ description: Shisha Cellar（自宅シーシャフレーバー管理アプリ）
 ## 画面構成の方針
 - フレーバー詳細画面はタブ切替（基本情報／評価・メモ／ミックス）。
 - ミックスは独立した一覧画面を持つ（カード形式、使用フレーバーのサムネ表示）。
-- 評価は5段階の星評価。
-- 残量は3段階（例: 残りわずか/半分程度/十分）で確認・更新。
-- 検索はフレーバー名・味の系統（柑橘/果物/トロピカル/香水/お花/清涼感/お菓子）・種類（ダーク/シガー/ブロンド）・フリーワードに対応。
+- 評価は5段階の星評価、**複数ユーザーが投稿可能**（平均値・投票人数・自分の評価を表示）。
+- 残量は0〜100%の連続値。一覧ではバッテリー風アイコン＋%（緑/黄/赤）、詳細では range スライダーで更新。
+- 検索はフレーバー名・味の系統（柑橘/果物/トロピカル/香水/お花/清涼感/お菓子）・種類（ダーク/シガー/ブロンド/ノンニコチン）・ブランド・よみがな・フリーワードに対応。
 - ライト/ダークモードはCSSカスタムプロパティ + `data-theme`属性切替（`static/js/theme.js`）で実装し、SPA化はしない。
+- `/inventory`: 全フレーバーを表形式で一覧できるビュー（フィルタ+列ソート）。
 
-## DBスキーマ（`migrations/0002_domain_schema.sql`）
+## DBスキーマ（`migrations/0002〜0004_*.sql`）
 - `brands` / `flavors` / `mixes` はすべて `owner_user_id` 列を持ち、ユーザーごとに独立（上記のデータ所有モデル通り）。
-- `flavors.flavor_kind` は `dark`/`cigar`/`blonde`（ダーク/シガー/ブロンド）のCHECK制約付きenum文字列。
-- `flavors.remaining_level` は `0`(残りわずか)/`1`(半分程度)/`2`(十分) の3段階。
-- `flavors.rating` と `mixes.rating` は `1`〜`5` の整数（星評価、null許容）。
+- `flavors.flavor_kind` は `dark`/`cigar`/`blonde`/`non_nicotine` のCHECK制約付きenum文字列。
+- `flavors.remaining_percent`（REAL, 0〜100）が残量の実体。3段階だった`remaining_level`は廃止済み（Batch 3でテーブル再作成により移行）。
+- 評価は単一カラムではなく `flavor_ratings` / `mix_ratings`（`(flavor_id|mix_id, user_id)`複合PK）で複数ユーザー対応。`flavors.rating`/`mixes.rating`列は廃止済み。
 - 味の系統は `flavor_taste_tags` 中間テーブルで多対多（`citrus/fruit/tropical/perfume/floral/minty/sweet`）。
 - ミックスとフレーバーの関連は `mix_flavors` 中間テーブル。`ratio_percent`（配合割合%、任意）を持つ。合計100%かの検証はアプリ層。
-- 新しいテーブル/列を追加するときも `owner_user_id` を持たせ、書き込みはowner本人のみに制限する前提を崩さないこと。
+- `mix_comments`: ミックスへの複数ユーザーコメント。`visible_to_others`（投稿者が選択、デフォルト表示）で他ユーザーへの公開を制御。表示クエリは`WHERE visible_to_others = 1 OR user_id = ?`。
+- `brands.region`/`brands.reading`/`flavors.reading`: 地域情報・検索用よみがな（任意）。
+- `users.is_admin`/`users.bio`/`users.avatar_image_path`: 管理者フラグとプロフィール拡張。
+- 新しいテーブル/列を追加するときも `owner_user_id` を持たせ、書き込みはowner本人のみに制限する前提を崩さないこと（ただし評価・コメントのように意図的に複数ユーザー対応にする場合を除く）。
+- SQLiteで列の型変更やCHECK制約変更をしたい場合、`ALTER TABLE ... ADD COLUMN`では対応できないので「新テーブルを作る→INSERT SELECTでコピー→DROP→RENAME」の手順を使う（`migrations/0004_*.sql`参照）。
 
 ## 認証（実装済み）
 - パスワードハッシュ: `argon2`（`src/auth.rs` の `hash_password`/`verify_password`）。
@@ -49,6 +54,11 @@ description: Shisha Cellar（自宅シーシャフレーバー管理アプリ）
 - `is_owner`がfalseのときはテンプレート側で編集フォーム（追加ボタン、残量/評価更新フォーム、メモ編集）を隠し、代わりに読み取り専用のテキスト表示にする。書き込み系POSTエンドポイント（`/flavors/:id/remaining`等）は`ensure_owner`ヘルパーでサーバー側も必ずチェックする（UIを隠すだけでなく二重に防御する）。
 - 新しい画面でも他ユーザー閲覧に対応する場合は、このパターン（一覧=`user_id`クエリ、詳細=`is_owner`フラグ）を踏襲すること。
 - プロフィール導線: `/users` → `/users/:id` → `/brands?user_id=X` 等。
+
+## 管理者（実装済み）
+- `users.is_admin`。管理者がいない場合は`db::bootstrap_admin()`が最も古いユーザー（MIN(id)）を自動昇格させる。アプリ起動時（既存DB向け）と登録直後（新規DB向け）の両方で呼ぶこと。
+- `/admin`（`src/routes/admin.rs`）は`current_user.is_admin`で自前にガードする（`CurrentUser`抽出だけではログイン確認のみでadmin判定はしないため、ハンドラ内で`if !current_user.is_admin { return Redirect::to("/") }`を必ず書く）。
+- `/users`（他ユーザー閲覧用の一覧・プロフィール）は admin ガードの対象外。データ共有モデルの根幹機能なので混同しないこと。
 
 ## 詳細は
 要件の全文は `docs/requirements.md` を参照。開発・デプロイ手順は `.claude/skills/shisha-app-workflow/SKILL.md` を参照。
