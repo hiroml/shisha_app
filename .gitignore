@@ -1,0 +1,8 @@
+/target
+/data
+*.db
+*.db-journal
+.env
+node_modules/
+.claude/scheduled_tasks.lock
+*.tmp.*
