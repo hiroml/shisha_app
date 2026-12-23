@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}新規登録{% endblock %}
+{% block content %}
+<section class="auth-form">
+  <h2>新規登録</h2>
+  {% if let Some(message) = error %}
+  <p class="error">{{ message }}</p>
+  {% endif %}
+  <form method="post" action="/register">
+    <label>
+      ユーザー名
+      <input type="text" name="username" required autofocus>
+    </label>
+    <label>
+      表示名
+      <input type="text" name="display_name" required>
+    </label>
+    <label>
+      パスワード（8文字以上）
+      <input type="password" name="password" required minlength="8">
+    </label>
+    <label>
+      パスワード（確認）
+      <input type="password" name="password_confirm" required minlength="8">
+    </label>
+    <button type="submit">登録する</button>
+  </form>
+  <p><a href="/login">既にアカウントをお持ちの方はこちら</a></p>
+</section>
+{% endblock %}

@@ -1,3 +1,4 @@
+mod auth;
 mod db;
 mod routes;
 mod state;
@@ -6,6 +7,8 @@ use axum::Router;
 use std::net::SocketAddr;
 use tower_http::services::ServeDir;
 use tower_http::trace::TraceLayer;
+use tower_sessions::{Expiry, SessionManagerLayer};
+use tower_sessions_sqlx_store::SqliteStore;
 
 #[tokio::main]
 async fn main() {
@@ -13,17 +16,33 @@ async fn main() {
     tracing_subscriber::fmt::init();
 
     let pool = db::init_pool().await.expect("failed to init db pool");
-    let state = state::AppState { db: pool };
+    let state = state::AppState { db: pool.clone() };
 
     let upload_dir = std::env::var("UPLOAD_DIR").unwrap_or_else(|_| "data/uploads".to_string());
     std::fs::create_dir_all(&upload_dir).expect("failed to create upload dir");
 
+    let session_store = SqliteStore::new(pool);
+    session_store
+        .migrate()
+        .await
+        .expect("failed to run session store migration");
+
+    let cookie_secure = std::env::var("COOKIE_SECURE")
+        .map(|v| v == "true")
+        .unwrap_or(false);
+
+    let session_layer = SessionManagerLayer::new(session_store)
+        .with_secure(cookie_secure)
+        .with_expiry(Expiry::OnInactivity(time::Duration::days(30)));
+
     let app = Router::new()
         .merge(routes::health::router())
         .merge(routes::home::router())
+        .merge(routes::auth::router())
         .nest_service("/static", ServeDir::new("static"))
         .nest_service("/uploads", ServeDir::new(upload_dir))
         .with_state(state)
+        .layer(session_layer)
         .layer(TraceLayer::new_for_http());
 
     let addr: SocketAddr = std::env::var("BIND_ADDR")

@@ -2,6 +2,9 @@
 {% block title %}ホーム{% endblock %}
 {% block content %}
 <section>
-  <p>ハーネスのセットアップが完了しました。ここから機能実装を進めます。</p>
+  <p>ようこそ、{{ display_name }} さん。</p>
+  <form method="post" action="/logout">
+    <button type="submit">ログアウト</button>
+  </form>
 </section>
 {% endblock %}

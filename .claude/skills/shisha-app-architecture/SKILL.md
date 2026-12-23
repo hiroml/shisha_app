@@ -34,5 +34,14 @@ description: Shisha Cellar（自宅シーシャフレーバー管理アプリ）
 - ミックスとフレーバーの関連は `mix_flavors` 中間テーブル。`ratio_percent`（配合割合%、任意）を持つ。合計100%かの検証はアプリ層。
 - 新しいテーブル/列を追加するときも `owner_user_id` を持たせ、書き込みはowner本人のみに制限する前提を崩さないこと。
 
+## 認証（実装済み）
+- パスワードハッシュ: `argon2`（`src/auth.rs` の `hash_password`/`verify_password`）。
+- セッション: `tower-sessions`(0.12系) + `tower-sessions-sqlx-store`(0.13、sqliteフィーチャ)。同じSQLiteプールにセッションテーブルを自動マイグレーション（`SqliteStore::migrate()`）。tower-sessionsとtower-sessions-sqlx-storeはバージョンの組み合わせに注意（core crateのバージョンが一致しないと`SessionStore`トレイトの不一致でコンパイルエラーになる。現状は`tower-sessions = "0.12"` + `tower-sessions-sqlx-store = "0.13"`で解決）。
+- Cookieの`Secure`属性は環境変数`COOKIE_SECURE`で制御（本番fly.tomlで`true`、ローカル`.env.example`で`false`）。HTTPS配信でないとブラウザがCookieを送らないため。
+- ログイン状態は `CurrentUser`（`src/auth.rs`）というAxum extractorで取得する。ハンドラ引数に`current_user: CurrentUser`を追加するだけで未ログイン時に自動で`/login`へリダイレクトされる。
+- **ユーザー登録はオープン登録**（誰でも`/register`から作成可能、招待制ではない）。
+- ルート: `GET/POST /register`, `GET/POST /login`, `POST /logout`（`src/routes/auth.rs`）。
+- CSRF対策やレート制限は未実装（現状のスコープ外、必要になったら追加検討）。
+
 ## 詳細は
 要件の全文は `docs/requirements.md` を参照。開発・デプロイ手順は `.claude/skills/shisha-app-workflow/SKILL.md` を参照。
