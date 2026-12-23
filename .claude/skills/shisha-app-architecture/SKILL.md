@@ -43,5 +43,12 @@ description: Shisha Cellar（自宅シーシャフレーバー管理アプリ）
 - ルート: `GET/POST /register`, `GET/POST /login`, `POST /logout`（`src/routes/auth.rs`）。
 - CSRF対策やレート制限は未実装（現状のスコープ外、必要になったら追加検討）。
 
+## 画面実装（実装済み）
+- ルート構成: `src/routes/{brands,flavors,mixes,users}.rs`。それぞれ一覧/新規作成/詳細のハンドラを持つ。
+- **他ユーザー閲覧パターン**: 一覧系ハンドラ（`/brands`, `/flavors`, `/mixes`）はクエリパラメータ `user_id` を受け取り、`target_user_id = user_id.unwrap_or(current_user.id)` でどのユーザーのデータを表示するか決める。詳細系ハンドラ（`/brands/:id`, `/flavors/:id`, `/mixes/:id`）はレコードの`owner_user_id`と`current_user.id`を比較して`is_owner`を算出する。
+- `is_owner`がfalseのときはテンプレート側で編集フォーム（追加ボタン、残量/評価更新フォーム、メモ編集）を隠し、代わりに読み取り専用のテキスト表示にする。書き込み系POSTエンドポイント（`/flavors/:id/remaining`等）は`ensure_owner`ヘルパーでサーバー側も必ずチェックする（UIを隠すだけでなく二重に防御する）。
+- 新しい画面でも他ユーザー閲覧に対応する場合は、このパターン（一覧=`user_id`クエリ、詳細=`is_owner`フラグ）を踏襲すること。
+- プロフィール導線: `/users` → `/users/:id` → `/brands?user_id=X` 等。
+
 ## 詳細は
 要件の全文は `docs/requirements.md` を参照。開発・デプロイ手順は `.claude/skills/shisha-app-workflow/SKILL.md` を参照。
