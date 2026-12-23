@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}{{ brand.name }}{% endblock %}
+{% block nav %}{% include "_nav.html" %}{% endblock %}
+{% block content %}
+<section>
+  <div class="page-header">
+    <h2>{{ brand.name }}</h2>
+    {% if is_owner %}
+    <a class="button" href="/flavors/new?brand_id={{ brand.id }}">フレーバーを追加</a>
+    {% endif %}
+  </div>
+  {% if let Some(path) = brand.logo_image_path %}
+  <img class="detail-image" src="/uploads/{{ path }}" alt="{{ brand.name }}のロゴ">
+  {% endif %}
+  <h3>フレーバー</h3>
+  <div class="card-grid">
+    {% for flavor in flavors %}
+    <a class="card" href="/flavors/{{ flavor.id }}">
+      {% if let Some(path) = flavor.box_image_path %}
+      <img class="card-image" src="/uploads/{{ path }}" alt="{{ flavor.name }}">
+      {% else %}
+      <div class="card-image card-image--placeholder">No Image</div>
+      {% endif %}
+      <div class="card-body">
+        <div>{{ flavor.name }}</div>
+        <div class="card-meta">{{ flavor.kind_label() }} / {{ flavor.remaining_label() }}</div>
+      </div>
+    </a>
+    {% endfor %}
+    {% if flavors.is_empty() %}
+    <p>まだフレーバーが登録されていません。</p>
+    {% endif %}
+  </div>
+  <p><a href="/brands">← ブランド一覧へ戻る</a></p>
+</section>
+{% endblock %}

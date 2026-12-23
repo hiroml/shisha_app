@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}ブランドを追加{% endblock %}
+{% block nav %}{% include "_nav.html" %}{% endblock %}
+{% block content %}
+<section class="auth-form">
+  <h2>ブランドを追加</h2>
+  {% if let Some(message) = error %}
+  <p class="error">{{ message }}</p>
+  {% endif %}
+  <form method="post" action="/brands" enctype="multipart/form-data">
+    <label>
+      ブランド名
+      <input type="text" name="name" required autofocus>
+    </label>
+    <label>
+      ロゴ画像（任意、JPEG/PNG/WebP、5MBまで）
+      <input type="file" name="logo" accept="image/jpeg,image/png,image/webp">
+    </label>
+    <button type="submit">追加する</button>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}フレーバーを追加{% endblock %}
+{% block nav %}{% include "_nav.html" %}{% endblock %}
+{% block content %}
+<section class="auth-form">
+  <h2>フレーバーを追加</h2>
+  {% if let Some(message) = error %}
+  <p class="error">{{ message }}</p>
+  {% endif %}
+  <form method="post" action="/flavors" enctype="multipart/form-data">
+    <label>
+      フレーバー名
+      <input type="text" name="name" required autofocus>
+    </label>
+    <label>
+      ブランド（既存から選択）
+      <select name="brand_id">
+        <option value="">選択してください</option>
+        {% for opt in brand_options %}
+        <option value="{{ opt.id }}" {% if opt.selected %}selected{% endif %}>{{ opt.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      または新しいブランド名（入力するとそちらが優先されます）
+      <input type="text" name="new_brand_name">
+    </label>
+    <label>
+      種類
+      <select name="flavor_kind" required>
+        <option value="">選択してください</option>
+        {% for opt in kind_options %}
+        <option value="{{ opt.value }}">{{ opt.label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      味の系統（複数選択可）
+      {% for opt in taste_tag_options %}
+      <label><input type="checkbox" name="taste_tags" value="{{ opt.value }}"> {{ opt.label }}</label>
+      {% endfor %}
+    </label>
+    <label>
+      箱の画像（任意、JPEG/PNG/WebP、5MBまで）
+      <input type="file" name="box_image" accept="image/jpeg,image/png,image/webp">
+    </label>
+    <button type="submit">追加する</button>
+  </form>
+</section>
+{% endblock %}

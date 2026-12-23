@@ -1,10 +1,8 @@
 {% extends "base.html" %}
 {% block title %}ホーム{% endblock %}
+{% block nav %}{% include "_nav.html" %}{% endblock %}
 {% block content %}
 <section>
   <p>ようこそ、{{ display_name }} さん。</p>
-  <form method="post" action="/logout">
-    <button type="submit">ログアウト</button>
-  </form>
 </section>
 {% endblock %}

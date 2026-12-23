@@ -1,5 +1,7 @@
 mod auth;
 mod db;
+mod image_upload;
+mod models;
 mod routes;
 mod state;
 
@@ -16,10 +18,14 @@ async fn main() {
     tracing_subscriber::fmt::init();
 
     let pool = db::init_pool().await.expect("failed to init db pool");
-    let state = state::AppState { db: pool.clone() };
 
     let upload_dir = std::env::var("UPLOAD_DIR").unwrap_or_else(|_| "data/uploads".to_string());
     std::fs::create_dir_all(&upload_dir).expect("failed to create upload dir");
+
+    let state = state::AppState {
+        db: pool.clone(),
+        upload_dir: upload_dir.clone(),
+    };
 
     let session_store = SqliteStore::new(pool);
     session_store
@@ -39,6 +45,8 @@ async fn main() {
         .merge(routes::health::router())
         .merge(routes::home::router())
         .merge(routes::auth::router())
+        .merge(routes::brands::router())
+        .merge(routes::flavors::router())
         .nest_service("/static", ServeDir::new("static"))
         .nest_service("/uploads", ServeDir::new(upload_dir))
         .with_state(state)
