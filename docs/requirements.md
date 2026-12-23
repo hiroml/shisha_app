@@ -42,9 +42,28 @@
   - フリーワード
 - ライトモード／ダークモードを切り替えられる。
 
+## インフラ構築状況
+- GitHubリポジトリ `hiroml/shisha_app` にpush済み（`main`ブランチ）。
+- Fly.ioアプリ `shisha-cellar` 作成済み、永続ボリューム `shisha_data`（1GB, nrt）を `/data` にマウント。
+- GitHub Actions: `FLY_API_TOKEN` シークレット登録済み。CI（build/test/fmt/clippy）・Deploy（Fly.ioへの自動デプロイ）とも成功を確認済み。
+- 本番URL: https://shisha-cellar.fly.dev/ （`/healthz` で疎通確認可能）。
+
+## DBスキーマ（`migrations/0002_domain_schema.sql`）
+- `brands`: owner_user_id, name, logo_image_path。`(owner_user_id, name)`でユニーク。
+- `flavors`: owner_user_id, brand_id, name, box_image_path, flavor_kind（dark/cigar/blonde = ダーク/シガー/ブロンド）, remaining_level（0=残りわずか/1=半分程度/2=十分）, rating（1〜5、null可）, notes。`(owner_user_id, brand_id, name)`でユニーク。
+- `flavor_taste_tags`: flavor_idと味の系統（citrus=柑橘/fruit=果物/tropical=トロピカル/perfume=香水/floral=お花/minty=清涼感/sweet=お菓子）の多対多。1フレーバーに複数タグを許容。
+- `mixes`: owner_user_id, name, notes, rating（1〜5、null可）。`(owner_user_id, name)`でユニーク。
+- `mix_flavors`: mix_idとflavor_idの多対多 + `ratio_percent`（配合割合%、任意）。合計100%になるかの検証はアプリ層で行う。
+- 所有権・閲覧権はアプリ層で制御（書き込みはowner_user_id本人のみ、読み取りは認証済み全ユーザーに許可）。
+
+## 画像保存の実装方針
+- アップロード画像は `UPLOAD_DIR`（本番: `/data/uploads`、ローカル: `data/uploads`）に保存し、`/uploads/*` で配信する。
+- `static/` はアプリのCSS/JS専用（Dockerイメージに焼き込まれ、デプロイのたびに作り直される）。ユーザーがアップロードする画像を誤って`static/`配下に置くと再デプロイ時に消えるため、必ずFlyの永続ボリューム配下（`UPLOAD_DIR`）に保存すること。
+- DBの `logo_image_path` / `box_image_path` には `UPLOAD_DIR` からの相対パスを保存する想定（例: `brands/1/logo.jpg`）。
+
 ## 今後詰める必要がある項目
 - フレーバー詳細内の「評価・メモ」タブ、「ミックス」タブそれぞれの具体的なレイアウト。
 - ミックス一覧画面でのフィルタ/検索の要否と方法。
-- ブランド/フレーバー/ユーザー/残量/評価/ミックスの詳細なDBスキーマ設計。
-- 画像アップロードのUIフロー（形式・サイズ制限・トリミング等）。
+- 画像アップロードのUIフロー・バリデーション（形式・サイズ制限・トリミング等。保存先ディレクトリの方針は決定済み）。
+- 認証（ユーザー登録・ログイン・セッション管理）の実装方式。
 - htmxのCDN読み込みを自前ホスティングに切り替えるか。

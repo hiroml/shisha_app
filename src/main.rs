@@ -15,10 +15,14 @@ async fn main() {
     let pool = db::init_pool().await.expect("failed to init db pool");
     let state = state::AppState { db: pool };
 
+    let upload_dir = std::env::var("UPLOAD_DIR").unwrap_or_else(|_| "data/uploads".to_string());
+    std::fs::create_dir_all(&upload_dir).expect("failed to create upload dir");
+
     let app = Router::new()
         .merge(routes::health::router())
         .merge(routes::home::router())
         .nest_service("/static", ServeDir::new("static"))
+        .nest_service("/uploads", ServeDir::new(upload_dir))
         .with_state(state)
         .layer(TraceLayer::new_for_http());
 

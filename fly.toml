@@ -6,6 +6,7 @@ primary_region = "nrt"
 [env]
   BIND_ADDR = "0.0.0.0:3000"
   DATABASE_URL = "sqlite:///data/shisha.db"
+  UPLOAD_DIR = "/data/uploads"
 
 [[mounts]]
   source = "shisha_data"

@@ -8,8 +8,8 @@ description: Shisha Cellar（自宅シーシャフレーバー管理アプリ）
 ## 技術スタック
 - Rust / Axum / Askamaテンプレート / htmx（SSR + 部分更新、SPAフレームワークは不使用）
 - DB: SQLite（sqlx、`migrations/`配下のマイグレーションを起動時に自動適用）
-- 画像: サーバーのローカルファイルシステムに保存（DB BLOBやクラウドストレージは不使用）
-- デプロイ: Fly.io（永続ボリュームにSQLiteファイルと画像を保持）/ GitHub Actionsでbuild・test・lintとデプロイ
+- 画像: サーバーのローカルファイルシステムに保存（DB BLOBやクラウドストレージは不使用）。保存先は `UPLOAD_DIR`（本番`/data/uploads`、ローカル`data/uploads`）で、`/uploads/*` として配信する。`static/`配下はCSS/JS専用でDockerイメージに焼き込まれるため、アップロード画像を置くと再デプロイ時に消える。
+- デプロイ: Fly.io（永続ボリューム`shisha_data`を`/data`にマウントし、SQLiteファイルと画像を保持）/ GitHub Actionsでbuild・test・lintとデプロイ。本番: https://shisha-cellar.fly.dev/
 
 ## データ所有モデル（重要・一般的なアプリと異なる前提）
 - ブランド・フレーバーの「マスタ情報（名前・画像等）」を含めて**全データをユーザーごとに完全に独立管理**する。
@@ -24,6 +24,15 @@ description: Shisha Cellar（自宅シーシャフレーバー管理アプリ）
 - 残量は3段階（例: 残りわずか/半分程度/十分）で確認・更新。
 - 検索はフレーバー名・味の系統（柑橘/果物/トロピカル/香水/お花/清涼感/お菓子）・種類（ダーク/シガー/ブロンド）・フリーワードに対応。
 - ライト/ダークモードはCSSカスタムプロパティ + `data-theme`属性切替（`static/js/theme.js`）で実装し、SPA化はしない。
+
+## DBスキーマ（`migrations/0002_domain_schema.sql`）
+- `brands` / `flavors` / `mixes` はすべて `owner_user_id` 列を持ち、ユーザーごとに独立（上記のデータ所有モデル通り）。
+- `flavors.flavor_kind` は `dark`/`cigar`/`blonde`（ダーク/シガー/ブロンド）のCHECK制約付きenum文字列。
+- `flavors.remaining_level` は `0`(残りわずか)/`1`(半分程度)/`2`(十分) の3段階。
+- `flavors.rating` と `mixes.rating` は `1`〜`5` の整数（星評価、null許容）。
+- 味の系統は `flavor_taste_tags` 中間テーブルで多対多（`citrus/fruit/tropical/perfume/floral/minty/sweet`）。
+- ミックスとフレーバーの関連は `mix_flavors` 中間テーブル。`ratio_percent`（配合割合%、任意）を持つ。合計100%かの検証はアプリ層。
+- 新しいテーブル/列を追加するときも `owner_user_id` を持たせ、書き込みはowner本人のみに制限する前提を崩さないこと。
 
 ## 詳細は
 要件の全文は `docs/requirements.md` を参照。開発・デプロイ手順は `.claude/skills/shisha-app-workflow/SKILL.md` を参照。
