@@ -1,0 +1,443 @@
+use crate::auth::CurrentUser;
+use crate::models::FlavorKind;
+use crate::state::AppState;
+use askama::Template;
+use askama_axum::IntoResponse;
+use axum::extract::{Multipart, Path, Query, State};
+use axum::response::Redirect;
+use axum::routing::{get, post};
+use axum::{Form, Router};
+use serde::Deserialize;
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/mixes", get(list).post(create))
+        .route("/mixes/new", get(new_form))
+        .route("/mixes/:id", get(show))
+        .route("/mixes/:id/rating", post(update_rating))
+        .route("/mixes/:id/notes", post(update_notes))
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+struct MixListItem {
+    id: i64,
+    name: String,
+    rating: Option<i64>,
+}
+
+struct MixCard {
+    id: i64,
+    name: String,
+    rating: Option<i64>,
+    thumbnails: Vec<Option<String>>,
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+struct BrandRow {
+    id: i64,
+    name: String,
+}
+
+struct BrandFilterOption {
+    id: i64,
+    name: String,
+    selected: bool,
+}
+
+struct KindOption {
+    value: &'static str,
+    label: &'static str,
+    selected: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MixSearchQuery {
+    #[serde(default)]
+    q: String,
+    brand_id: Option<i64>,
+    #[serde(default)]
+    kind: String,
+}
+
+#[derive(Template)]
+#[template(path = "mixes_list.html")]
+struct MixesListTemplate {
+    display_name: String,
+    mixes: Vec<MixCard>,
+    q: String,
+    brand_options: Vec<BrandFilterOption>,
+    kind_options: Vec<KindOption>,
+}
+
+async fn list(
+    current_user: CurrentUser,
+    State(state): State<AppState>,
+    Query(query): Query<MixSearchQuery>,
+) -> impl IntoResponse {
+    let q_trim = query.q.trim().to_string();
+    let like = format!("%{q_trim}%");
+    let kind_filter = query.kind.trim().to_string();
+
+    let mixes = sqlx::query_as::<_, MixListItem>(
+        "SELECT DISTINCT m.id, m.name, m.rating
+         FROM mixes m
+         WHERE m.owner_user_id = ?
+           AND (? = '' OR m.name LIKE ? OR m.notes LIKE ? OR EXISTS (
+                 SELECT 1 FROM mix_flavors mf JOIN flavors f ON f.id = mf.flavor_id JOIN brands b ON b.id = f.brand_id
+                 WHERE mf.mix_id = m.id AND (f.name LIKE ? OR b.name LIKE ?)))
+           AND (? IS NULL OR EXISTS (
+                 SELECT 1 FROM mix_flavors mf JOIN flavors f ON f.id = mf.flavor_id
+                 WHERE mf.mix_id = m.id AND f.brand_id = ?))
+           AND (? = '' OR EXISTS (
+                 SELECT 1 FROM mix_flavors mf JOIN flavors f ON f.id = mf.flavor_id
+                 WHERE mf.mix_id = m.id AND f.flavor_kind = ?))
+         ORDER BY m.name",
+    )
+    .bind(current_user.id)
+    .bind(&q_trim)
+    .bind(&like)
+    .bind(&like)
+    .bind(&like)
+    .bind(&like)
+    .bind(query.brand_id)
+    .bind(query.brand_id)
+    .bind(&kind_filter)
+    .bind(&kind_filter)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
+    let mut mix_cards = Vec::with_capacity(mixes.len());
+    for mix in mixes {
+        let thumbnails = sqlx::query_as::<_, (Option<String>,)>(
+            "SELECT f.box_image_path FROM mix_flavors mf JOIN flavors f ON f.id = mf.flavor_id
+             WHERE mf.mix_id = ? ORDER BY f.name LIMIT 4",
+        )
+        .bind(mix.id)
+        .fetch_all(&state.db)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(p,)| p)
+        .collect();
+
+        mix_cards.push(MixCard {
+            id: mix.id,
+            name: mix.name,
+            rating: mix.rating,
+            thumbnails,
+        });
+    }
+
+    let brands = sqlx::query_as::<_, BrandRow>(
+        "SELECT id, name FROM brands WHERE owner_user_id = ? ORDER BY name",
+    )
+    .bind(current_user.id)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
+    let brand_options = brands
+        .into_iter()
+        .map(|b| BrandFilterOption {
+            selected: Some(b.id) == query.brand_id,
+            id: b.id,
+            name: b.name,
+        })
+        .collect();
+
+    let kind_options = FlavorKind::all()
+        .into_iter()
+        .map(|k| KindOption {
+            value: k.as_str(),
+            label: k.label_ja(),
+            selected: kind_filter == k.as_str(),
+        })
+        .collect();
+
+    MixesListTemplate {
+        display_name: current_user.display_name,
+        mixes: mix_cards,
+        q: query.q,
+        brand_options,
+        kind_options,
+    }
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+struct FlavorRow {
+    id: i64,
+    name: String,
+    brand_name: String,
+}
+
+struct FlavorCheckOption {
+    id: i64,
+    name: String,
+    brand_name: String,
+}
+
+#[derive(Template)]
+#[template(path = "mix_new.html")]
+struct MixNewTemplate {
+    display_name: String,
+    error: Option<String>,
+    flavor_options: Vec<FlavorCheckOption>,
+}
+
+async fn load_flavor_options(state: &AppState, owner_user_id: i64) -> Vec<FlavorCheckOption> {
+    sqlx::query_as::<_, FlavorRow>(
+        "SELECT f.id, f.name, b.name AS brand_name FROM flavors f JOIN brands b ON b.id = f.brand_id
+         WHERE f.owner_user_id = ? ORDER BY b.name, f.name",
+    )
+    .bind(owner_user_id)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default()
+    .into_iter()
+    .map(|f| FlavorCheckOption {
+        id: f.id,
+        name: f.name,
+        brand_name: f.brand_name,
+    })
+    .collect()
+}
+
+async fn new_form(current_user: CurrentUser, State(state): State<AppState>) -> impl IntoResponse {
+    MixNewTemplate {
+        display_name: current_user.display_name,
+        error: None,
+        flavor_options: load_flavor_options(&state, current_user.id).await,
+    }
+}
+
+async fn create(
+    current_user: CurrentUser,
+    State(state): State<AppState>,
+    mut multipart: Multipart,
+) -> askama_axum::Response {
+    let mut name = String::new();
+    let mut notes = String::new();
+    let mut flavor_ids: Vec<i64> = Vec::new();
+    let mut ratios: std::collections::HashMap<i64, f64> = std::collections::HashMap::new();
+
+    loop {
+        let field = match multipart.next_field().await {
+            Ok(Some(f)) => f,
+            Ok(None) => break,
+            Err(_) => break,
+        };
+        let field_name = field.name().map(|s| s.to_string());
+        match field_name.as_deref() {
+            Some("name") => name = field.text().await.unwrap_or_default(),
+            Some("notes") => notes = field.text().await.unwrap_or_default(),
+            Some("flavor_ids") => {
+                if let Ok(text) = field.text().await {
+                    if let Ok(id) = text.parse() {
+                        flavor_ids.push(id);
+                    }
+                }
+            }
+            Some(other) if other.starts_with("ratio_") => {
+                if let Some(id_str) = other.strip_prefix("ratio_") {
+                    if let Ok(id) = id_str.parse::<i64>() {
+                        if let Ok(text) = field.text().await {
+                            if let Ok(ratio) = text.trim().parse::<f64>() {
+                                ratios.insert(id, ratio);
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let name = name.trim().to_string();
+    if name.is_empty() {
+        return MixNewTemplate {
+            display_name: current_user.display_name,
+            error: Some("ミックス名を入力してください。".to_string()),
+            flavor_options: load_flavor_options(&state, current_user.id).await,
+        }
+        .into_response();
+    }
+    if flavor_ids.is_empty() {
+        return MixNewTemplate {
+            display_name: current_user.display_name,
+            error: Some("使用するフレーバーを1つ以上選択してください。".to_string()),
+            flavor_options: load_flavor_options(&state, current_user.id).await,
+        }
+        .into_response();
+    }
+
+    let notes_opt = if notes.trim().is_empty() {
+        None
+    } else {
+        Some(notes.trim().to_string())
+    };
+
+    let result = sqlx::query("INSERT INTO mixes (owner_user_id, name, notes) VALUES (?, ?, ?)")
+        .bind(current_user.id)
+        .bind(&name)
+        .bind(&notes_opt)
+        .execute(&state.db)
+        .await;
+
+    let mix_id = match result {
+        Ok(res) => res.last_insert_rowid(),
+        Err(_) => {
+            return MixNewTemplate {
+                display_name: current_user.display_name,
+                error: Some("同名のミックスが既に登録されています。".to_string()),
+                flavor_options: load_flavor_options(&state, current_user.id).await,
+            }
+            .into_response()
+        }
+    };
+
+    for flavor_id in flavor_ids {
+        let ratio = ratios.get(&flavor_id).copied();
+        let _ = sqlx::query(
+            "INSERT OR IGNORE INTO mix_flavors (mix_id, flavor_id, ratio_percent) VALUES (?, ?, ?)",
+        )
+        .bind(mix_id)
+        .bind(flavor_id)
+        .bind(ratio)
+        .execute(&state.db)
+        .await;
+    }
+
+    Redirect::to(&format!("/mixes/{mix_id}")).into_response()
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+struct MixDetailRow {
+    id: i64,
+    owner_user_id: i64,
+    name: String,
+    notes: Option<String>,
+    rating: Option<i64>,
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+struct MixFlavorRow {
+    id: i64,
+    name: String,
+    box_image_path: Option<String>,
+    ratio_percent: Option<f64>,
+}
+
+#[derive(Template)]
+#[template(path = "mix_show.html")]
+struct MixShowTemplate {
+    display_name: String,
+    id: i64,
+    name: String,
+    notes: String,
+    star_filled: [bool; 5],
+    flavors: Vec<MixFlavorRow>,
+}
+
+async fn show(
+    current_user: CurrentUser,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> impl IntoResponse {
+    let mix = sqlx::query_as::<_, MixDetailRow>(
+        "SELECT id, owner_user_id, name, notes, rating FROM mixes WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_optional(&state.db)
+    .await
+    .ok()
+    .flatten();
+
+    let Some(mix) = mix else {
+        return Redirect::to("/mixes").into_response();
+    };
+    if mix.owner_user_id != current_user.id {
+        return Redirect::to("/mixes").into_response();
+    }
+
+    let flavors = sqlx::query_as::<_, MixFlavorRow>(
+        "SELECT f.id, f.name, f.box_image_path, mf.ratio_percent
+         FROM mix_flavors mf JOIN flavors f ON f.id = mf.flavor_id
+         WHERE mf.mix_id = ? ORDER BY f.name",
+    )
+    .bind(id)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
+    let rating = mix.rating.unwrap_or(0);
+    let mut star_filled = [false; 5];
+    for (i, filled) in star_filled.iter_mut().enumerate() {
+        *filled = (i as i64) < rating;
+    }
+
+    MixShowTemplate {
+        display_name: current_user.display_name,
+        id: mix.id,
+        name: mix.name,
+        notes: mix.notes.unwrap_or_default(),
+        star_filled,
+        flavors,
+    }
+    .into_response()
+}
+
+async fn ensure_owner(state: &AppState, id: i64, owner_user_id: i64) -> bool {
+    sqlx::query_as::<_, (i64,)>("SELECT owner_user_id FROM mixes WHERE id = ?")
+        .bind(id)
+        .fetch_optional(&state.db)
+        .await
+        .ok()
+        .flatten()
+        .map(|(o,)| o == owner_user_id)
+        .unwrap_or(false)
+}
+
+#[derive(Deserialize)]
+pub struct RatingForm {
+    rating: i64,
+}
+
+async fn update_rating(
+    current_user: CurrentUser,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Form(form): Form<RatingForm>,
+) -> impl IntoResponse {
+    if !ensure_owner(&state, id, current_user.id).await || !(1..=5).contains(&form.rating) {
+        return Redirect::to("/mixes");
+    }
+    let _ = sqlx::query("UPDATE mixes SET rating = ?, updated_at = datetime('now') WHERE id = ?")
+        .bind(form.rating)
+        .bind(id)
+        .execute(&state.db)
+        .await;
+    Redirect::to(&format!("/mixes/{id}"))
+}
+
+#[derive(Deserialize)]
+pub struct NotesForm {
+    notes: String,
+}
+
+async fn update_notes(
+    current_user: CurrentUser,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Form(form): Form<NotesForm>,
+) -> impl IntoResponse {
+    if !ensure_owner(&state, id, current_user.id).await {
+        return Redirect::to("/mixes");
+    }
+    let _ = sqlx::query("UPDATE mixes SET notes = ?, updated_at = datetime('now') WHERE id = ?")
+        .bind(form.notes)
+        .bind(id)
+        .execute(&state.db)
+        .await;
+    Redirect::to(&format!("/mixes/{id}"))
+}

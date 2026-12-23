@@ -47,7 +47,19 @@
   </div>
   {% else %}
   <div class="tab-panel">
-    <p>このフレーバーを使ったミックスはまだありません。（ミックス機能は準備中です）</p>
+    {% if mixes.is_empty() %}
+    <p>このフレーバーを使ったミックスはまだありません。</p>
+    {% else %}
+    <ul>
+      {% for mix in mixes %}
+      <li>
+        <a href="/mixes/{{ mix.id }}">{{ mix.name }}</a>
+        {% if let Some(ratio) = mix.ratio_percent %}（{{ ratio }}%）{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    <p><a class="button" href="/mixes/new">ミックスを作成する</a></p>
   </div>
   {% endif %}
 

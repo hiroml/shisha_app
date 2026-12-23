@@ -395,6 +395,13 @@ struct RemainingOption {
     active: bool,
 }
 
+#[derive(Debug, Clone, sqlx::FromRow)]
+struct MixUsage {
+    id: i64,
+    name: String,
+    ratio_percent: Option<f64>,
+}
+
 #[derive(Template)]
 #[template(path = "flavor_show.html")]
 struct FlavorShowTemplate {
@@ -409,6 +416,7 @@ struct FlavorShowTemplate {
     star_filled: [bool; 5],
     notes: String,
     taste_tag_labels: Vec<&'static str>,
+    mixes: Vec<MixUsage>,
     tab_info: bool,
     tab_rating: bool,
     tab_mix: bool,
@@ -475,6 +483,16 @@ async fn show(
         *filled = (i as i64) < rating;
     }
 
+    let mixes = sqlx::query_as::<_, MixUsage>(
+        "SELECT m.id, m.name, mf.ratio_percent
+         FROM mix_flavors mf JOIN mixes m ON m.id = mf.mix_id
+         WHERE mf.flavor_id = ? ORDER BY m.name",
+    )
+    .bind(id)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
     let tab = query.tab;
 
     FlavorShowTemplate {
@@ -491,6 +509,7 @@ async fn show(
         star_filled,
         notes: flavor.notes.unwrap_or_default(),
         taste_tag_labels,
+        mixes,
         tab_info: tab == "info",
         tab_rating: tab == "rating",
         tab_mix: tab == "mix",

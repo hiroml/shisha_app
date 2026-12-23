@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}{{ name }}{% endblock %}
+{% block nav %}{% include "_nav.html" %}{% endblock %}
+{% block content %}
+<section>
+  <h2>{{ name }}</h2>
+
+  <h3>使用フレーバー</h3>
+  <div class="card-grid">
+    {% for flavor in flavors %}
+    <a class="card" href="/flavors/{{ flavor.id }}">
+      {% if let Some(path) = flavor.box_image_path %}
+      <img class="card-image" src="/uploads/{{ path }}" alt="{{ flavor.name }}">
+      {% else %}
+      <div class="card-image card-image--placeholder">No Image</div>
+      {% endif %}
+      <div class="card-body">
+        <div>{{ flavor.name }}</div>
+        {% if let Some(ratio) = flavor.ratio_percent %}
+        <div class="card-meta">{{ ratio }}%</div>
+        {% endif %}
+      </div>
+    </a>
+    {% endfor %}
+  </div>
+
+  <p>評価</p>
+  <form method="post" action="/mixes/{{ id }}/rating" class="star-rating">
+    {% for filled in star_filled %}
+    <button type="submit" name="rating" value="{{ loop.index }}" class="{% if filled %}filled{% endif %}">★</button>
+    {% endfor %}
+  </form>
+
+  <p>メモ</p>
+  <form method="post" action="/mixes/{{ id }}/notes">
+    <textarea name="notes" placeholder="配合のメモなど">{{ notes }}</textarea>
+    <button class="button" type="submit">メモを保存</button>
+  </form>
+
+  <p><a href="/mixes">← ミックス一覧へ戻る</a></p>
+</section>
+{% endblock %}
