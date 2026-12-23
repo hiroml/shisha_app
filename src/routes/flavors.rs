@@ -48,12 +48,27 @@ pub struct FlavorSearchQuery {
     q: String,
     #[serde(default)]
     kind: String,
+    #[serde(default)]
+    taste_tag: String,
+    brand_id: Option<i64>,
     user_id: Option<i64>,
 }
 
 struct KindOption {
     value: &'static str,
     label: &'static str,
+    selected: bool,
+}
+
+struct TasteTagFilterOption {
+    value: &'static str,
+    label: &'static str,
+    selected: bool,
+}
+
+struct BrandFilterOption {
+    id: i64,
+    name: String,
     selected: bool,
 }
 
@@ -64,6 +79,8 @@ struct FlavorsListTemplate {
     flavors: Vec<FlavorListItem>,
     q: String,
     kind_options: Vec<KindOption>,
+    taste_tag_options: Vec<TasteTagFilterOption>,
+    brand_options: Vec<BrandFilterOption>,
     owner_display_name: Option<String>,
     target_user_id: i64,
 }
@@ -78,6 +95,7 @@ async fn list(
 
     let like = format!("%{}%", query.q.trim());
     let kind_filter = query.kind.trim().to_string();
+    let taste_tag_filter = query.taste_tag.trim().to_string();
     let q_trim = query.q.trim().to_string();
 
     let flavors = sqlx::query_as::<_, FlavorListItem>(
@@ -87,6 +105,9 @@ async fn list(
          WHERE f.owner_user_id = ?
            AND (? = '' OR f.name LIKE ? OR b.name LIKE ? OR f.notes LIKE ?)
            AND (? = '' OR f.flavor_kind = ?)
+           AND (? IS NULL OR f.brand_id = ?)
+           AND (? = '' OR EXISTS (
+                 SELECT 1 FROM flavor_taste_tags ftt WHERE ftt.flavor_id = f.id AND ftt.taste_tag = ?))
          ORDER BY f.name",
     )
     .bind(target_user_id)
@@ -96,6 +117,10 @@ async fn list(
     .bind(&like)
     .bind(&kind_filter)
     .bind(&kind_filter)
+    .bind(query.brand_id)
+    .bind(query.brand_id)
+    .bind(&taste_tag_filter)
+    .bind(&taste_tag_filter)
     .fetch_all(&state.db)
     .await
     .unwrap_or_default();
@@ -108,6 +133,30 @@ async fn list(
             selected: kind_filter == k.as_str(),
         })
         .collect();
+
+    let taste_tag_options = TasteTag::all()
+        .into_iter()
+        .map(|t| TasteTagFilterOption {
+            value: t.as_str(),
+            label: t.label_ja(),
+            selected: taste_tag_filter == t.as_str(),
+        })
+        .collect();
+
+    let brand_options = sqlx::query_as::<_, BrandRow>(
+        "SELECT id, name FROM brands WHERE owner_user_id = ? ORDER BY name",
+    )
+    .bind(target_user_id)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default()
+    .into_iter()
+    .map(|b| BrandFilterOption {
+        selected: Some(b.id) == query.brand_id,
+        id: b.id,
+        name: b.name,
+    })
+    .collect();
 
     let owner_display_name = if is_own {
         None
@@ -126,6 +175,8 @@ async fn list(
         flavors,
         q: query.q,
         kind_options,
+        taste_tag_options,
+        brand_options,
         owner_display_name,
         target_user_id,
     }
@@ -146,11 +197,13 @@ struct BrandOption {
 struct KindFormOption {
     value: &'static str,
     label: &'static str,
+    selected: bool,
 }
 
 struct TasteTagOption {
     value: &'static str,
     label: &'static str,
+    selected: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -158,11 +211,22 @@ pub struct NewFlavorQuery {
     brand_id: Option<i64>,
 }
 
+#[derive(Default)]
+struct FlavorFormInput {
+    name: String,
+    new_brand_name: String,
+    brand_id: Option<i64>,
+    flavor_kind: String,
+    taste_tags: Vec<String>,
+}
+
 #[derive(Template)]
 #[template(path = "flavor_new.html")]
 struct FlavorNewTemplate {
     display_name: String,
     error: Option<String>,
+    name: String,
+    new_brand_name: String,
     brand_options: Vec<BrandOption>,
     kind_options: Vec<KindFormOption>,
     taste_tag_options: Vec<TasteTagOption>,
@@ -189,22 +253,24 @@ async fn load_brand_options(
     .collect()
 }
 
-fn kind_form_options() -> Vec<KindFormOption> {
+fn kind_form_options(selected_kind: &str) -> Vec<KindFormOption> {
     FlavorKind::all()
         .into_iter()
         .map(|k| KindFormOption {
             value: k.as_str(),
             label: k.label_ja(),
+            selected: selected_kind == k.as_str(),
         })
         .collect()
 }
 
-fn taste_tag_options() -> Vec<TasteTagOption> {
+fn taste_tag_options(selected_tags: &[String]) -> Vec<TasteTagOption> {
     TasteTag::all()
         .into_iter()
         .map(|t| TasteTagOption {
             value: t.as_str(),
             label: t.label_ja(),
+            selected: selected_tags.iter().any(|s| s == t.as_str()),
         })
         .collect()
 }
@@ -217,24 +283,28 @@ async fn new_form(
     FlavorNewTemplate {
         display_name: current_user.display_name,
         error: None,
+        name: String::new(),
+        new_brand_name: String::new(),
         brand_options: load_brand_options(&state, current_user.id, query.brand_id).await,
-        kind_options: kind_form_options(),
-        taste_tag_options: taste_tag_options(),
+        kind_options: kind_form_options(""),
+        taste_tag_options: taste_tag_options(&[]),
     }
 }
 
 async fn flavor_new_error(
     state: &AppState,
     current_user: &CurrentUser,
-    selected_brand_id: Option<i64>,
+    input: &FlavorFormInput,
     message: String,
 ) -> askama_axum::Response {
     FlavorNewTemplate {
         display_name: current_user.display_name.clone(),
         error: Some(message),
-        brand_options: load_brand_options(state, current_user.id, selected_brand_id).await,
-        kind_options: kind_form_options(),
-        taste_tag_options: taste_tag_options(),
+        name: input.name.clone(),
+        new_brand_name: input.new_brand_name.clone(),
+        brand_options: load_brand_options(state, current_user.id, input.brand_id).await,
+        kind_options: kind_form_options(&input.flavor_kind),
+        taste_tag_options: taste_tag_options(&input.taste_tags),
     }
     .into_response()
 }
@@ -280,11 +350,7 @@ async fn create(
     State(state): State<AppState>,
     mut multipart: axum::extract::Multipart,
 ) -> askama_axum::Response {
-    let mut name = String::new();
-    let mut brand_id: Option<i64> = None;
-    let mut new_brand_name = String::new();
-    let mut flavor_kind = String::new();
-    let mut taste_tags: Vec<String> = Vec::new();
+    let mut input = FlavorFormInput::default();
     let mut box_image_path: Option<String> = None;
     let mut upload_error: Option<String> = None;
 
@@ -295,15 +361,15 @@ async fn create(
             Err(_) => break,
         };
         match field.name().map(|s| s.to_string()).as_deref() {
-            Some("name") => name = field.text().await.unwrap_or_default(),
+            Some("name") => input.name = field.text().await.unwrap_or_default(),
             Some("brand_id") => {
-                brand_id = field.text().await.unwrap_or_default().parse().ok();
+                input.brand_id = field.text().await.unwrap_or_default().parse().ok();
             }
-            Some("new_brand_name") => new_brand_name = field.text().await.unwrap_or_default(),
-            Some("flavor_kind") => flavor_kind = field.text().await.unwrap_or_default(),
+            Some("new_brand_name") => input.new_brand_name = field.text().await.unwrap_or_default(),
+            Some("flavor_kind") => input.flavor_kind = field.text().await.unwrap_or_default(),
             Some("taste_tags") => {
                 if let Ok(text) = field.text().await {
-                    taste_tags.push(text);
+                    input.taste_tags.push(text);
                 }
             }
             Some("box_image") => {
@@ -317,41 +383,47 @@ async fn create(
         }
     }
 
-    let name = name.trim().to_string();
-    if name.is_empty() {
+    input.name = input.name.trim().to_string();
+    if input.name.is_empty() {
         return flavor_new_error(
             &state,
             &current_user,
-            brand_id,
+            &input,
             "フレーバー名を入力してください。".to_string(),
         )
         .await;
     }
-    let Some(kind) = FlavorKind::from_str_opt(&flavor_kind) else {
+    let Some(kind) = FlavorKind::from_str_opt(&input.flavor_kind) else {
         return flavor_new_error(
             &state,
             &current_user,
-            brand_id,
+            &input,
             "種類を選択してください。".to_string(),
         )
         .await;
     };
     if let Some(e) = upload_error {
-        return flavor_new_error(&state, &current_user, brand_id, e).await;
+        return flavor_new_error(&state, &current_user, &input, e).await;
     }
 
-    let resolved_brand_id =
-        match resolve_brand_id(&state, current_user.id, brand_id, &new_brand_name).await {
-            Ok(id) => id,
-            Err(e) => return flavor_new_error(&state, &current_user, brand_id, e).await,
-        };
+    let resolved_brand_id = match resolve_brand_id(
+        &state,
+        current_user.id,
+        input.brand_id,
+        &input.new_brand_name,
+    )
+    .await
+    {
+        Ok(id) => id,
+        Err(e) => return flavor_new_error(&state, &current_user, &input, e).await,
+    };
 
     let result = sqlx::query(
         "INSERT INTO flavors (owner_user_id, brand_id, name, box_image_path, flavor_kind) VALUES (?, ?, ?, ?, ?)",
     )
     .bind(current_user.id)
     .bind(resolved_brand_id)
-    .bind(&name)
+    .bind(&input.name)
     .bind(&box_image_path)
     .bind(kind.as_str())
     .execute(&state.db)
@@ -363,14 +435,14 @@ async fn create(
             return flavor_new_error(
                 &state,
                 &current_user,
-                brand_id,
+                &input,
                 "そのブランドに同名のフレーバーが既に登録されています。".to_string(),
             )
             .await
         }
     };
 
-    for tag in taste_tags {
+    for tag in input.taste_tags {
         if let Some(tag) = TasteTag::from_str_opt(&tag) {
             let _ = sqlx::query(
                 "INSERT OR IGNORE INTO flavor_taste_tags (flavor_id, taste_tag) VALUES (?, ?)",

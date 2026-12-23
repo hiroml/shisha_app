@@ -83,9 +83,9 @@
   {% endif %}
 
   {% if is_owner %}
-  <p><a href="/flavors">← フレーバー一覧へ戻る</a></p>
+  <p><a class="button button--secondary" href="/flavors">← フレーバー一覧へ戻る</a></p>
   {% else %}
-  <p><a href="/flavors?user_id={{ owner_user_id }}">← フレーバー一覧へ戻る</a></p>
+  <p><a class="button button--secondary" href="/flavors?user_id={{ owner_user_id }}">← フレーバー一覧へ戻る</a></p>
   {% endif %}
 </section>
 {% endblock %}

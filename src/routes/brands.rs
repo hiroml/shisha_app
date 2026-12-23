@@ -70,12 +70,14 @@ async fn list(
 struct BrandNewTemplate {
     display_name: String,
     error: Option<String>,
+    name: String,
 }
 
 async fn new_form(current_user: CurrentUser) -> impl IntoResponse {
     BrandNewTemplate {
         display_name: current_user.display_name,
         error: None,
+        name: String::new(),
     }
 }
 
@@ -112,6 +114,7 @@ async fn create(
         return BrandNewTemplate {
             display_name: current_user.display_name,
             error: Some("ブランド名を入力してください。".to_string()),
+            name,
         }
         .into_response();
     }
@@ -119,6 +122,7 @@ async fn create(
         return BrandNewTemplate {
             display_name: current_user.display_name,
             error: Some(e),
+            name,
         }
         .into_response();
     }
@@ -136,6 +140,7 @@ async fn create(
         Err(_) => BrandNewTemplate {
             display_name: current_user.display_name,
             error: Some("そのブランド名は既に登録されています。".to_string()),
+            name,
         }
         .into_response(),
     }

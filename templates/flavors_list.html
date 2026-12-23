@@ -28,6 +28,24 @@
         {% endfor %}
       </select>
     </label>
+    <label>
+      味の系統
+      <select name="taste_tag">
+        <option value="">すべて</option>
+        {% for opt in taste_tag_options %}
+        <option value="{{ opt.value }}" {% if opt.selected %}selected{% endif %}>{{ opt.label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      ブランド
+      <select name="brand_id">
+        <option value="">すべて</option>
+        {% for opt in brand_options %}
+        <option value="{{ opt.id }}" {% if opt.selected %}selected{% endif %}>{{ opt.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
     <button class="button" type="submit">検索</button>
   </form>
   <div class="card-grid">
@@ -36,7 +54,7 @@
       {% if let Some(path) = flavor.box_image_path %}
       <img class="card-image" src="/uploads/{{ path }}" alt="{{ flavor.name }}">
       {% else %}
-      <div class="card-image card-image--placeholder">No Image</div>
+      <div class="card-image card-image--placeholder">{{ flavor.name }}</div>
       {% endif %}
       <div class="card-body">
         <div>{{ flavor.name }}</div>

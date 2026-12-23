@@ -10,7 +10,7 @@
   <form method="post" action="/flavors" enctype="multipart/form-data">
     <label>
       フレーバー名
-      <input type="text" name="name" required autofocus>
+      <input type="text" name="name" value="{{ name }}" required autofocus>
     </label>
     <label>
       ブランド（既存から選択）
@@ -23,27 +23,24 @@
     </label>
     <label>
       または新しいブランド名（入力するとそちらが優先されます）
-      <input type="text" name="new_brand_name">
+      <input type="text" name="new_brand_name" value="{{ new_brand_name }}">
     </label>
-    <label>
-      種類
-      <select name="flavor_kind" required>
-        <option value="">選択してください</option>
-        {% for opt in kind_options %}
-        <option value="{{ opt.value }}">{{ opt.label }}</option>
-        {% endfor %}
-      </select>
-    </label>
-    <label>
-      味の系統（複数選択可）
-      {% for opt in taste_tag_options %}
-      <label><input type="checkbox" name="taste_tags" value="{{ opt.value }}"> {{ opt.label }}</label>
+    <label>種類</label>
+    <div class="kind-toggle">
+      {% for opt in kind_options %}
+      <input type="radio" id="kind-{{ opt.value }}" name="flavor_kind" value="{{ opt.value }}" {% if opt.selected %}checked{% endif %} required>
+      <label for="kind-{{ opt.value }}">{{ opt.label }}</label>
       {% endfor %}
-    </label>
+    </div>
+    <label>味の系統（複数選択可）</label>
+    {% for opt in taste_tag_options %}
+    <label class="checkbox-label"><input type="checkbox" name="taste_tags" value="{{ opt.value }}" {% if opt.selected %}checked{% endif %}> {{ opt.label }}</label>
+    {% endfor %}
     <label>
       箱の画像（任意、JPEG/PNG/WebP、5MBまで）
-      <input type="file" name="box_image" accept="image/jpeg,image/png,image/webp">
+      <input type="file" name="box_image" accept="image/jpeg,image/png,image/webp" data-preview="box-image-preview">
     </label>
+    <img id="box-image-preview" class="image-preview" style="display:none">
     <button type="submit">追加する</button>
   </form>
 </section>

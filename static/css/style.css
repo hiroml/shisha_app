@@ -31,12 +31,21 @@ body {
   font-family: system-ui, -apple-system, "Hiragino Kaku Gothic ProN", sans-serif;
 }
 .app-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
   padding: 1rem 1.5rem;
   border-bottom: 1px solid var(--border);
-  gap: 1rem;
+  background: var(--bg);
+  gap: 0.75rem 1rem;
+}
+.app-header h1 {
+  font-size: 1.25rem;
+  margin: 0;
 }
 .app-header h1 a {
   color: var(--fg);
@@ -45,16 +54,40 @@ body {
 .app-nav {
   display: flex;
   align-items: center;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.1rem;
   flex: 1;
-  font-size: 0.9rem;
+  font-size: 1rem;
+  min-width: 0;
 }
 .app-nav a {
   color: var(--fg);
+  white-space: nowrap;
+  padding: 0.3rem 0.2rem;
+  border-bottom: 2px solid transparent;
+  text-decoration: none;
+}
+.app-nav a.active {
+  border-bottom-color: var(--accent);
+  color: var(--accent);
+  font-weight: bold;
 }
 .app-nav-user {
   margin-left: auto;
+  white-space: nowrap;
   opacity: 0.8;
+}
+@media (max-width: 640px) {
+  .app-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .app-nav {
+    gap: 0.5rem 0.9rem;
+  }
+  .app-nav-user {
+    margin-left: 0;
+  }
 }
 .inline-form {
   display: inline;
@@ -124,6 +157,14 @@ main {
   background: var(--accent);
   color: #fff;
   text-decoration: none;
+  border: none;
+  cursor: pointer;
+  font: inherit;
+}
+.button--secondary {
+  background: var(--card-bg);
+  color: var(--fg);
+  border: 1px solid var(--border);
 }
 .card-grid {
   display: grid;
@@ -268,6 +309,51 @@ main {
   background: var(--accent);
   color: #fff;
   border-color: var(--accent);
+}
+.kind-toggle {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+.kind-toggle input[type="radio"] {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+.kind-toggle label {
+  flex: 1;
+  text-align: center;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card-bg);
+  color: var(--fg);
+  cursor: pointer;
+  margin-bottom: 0 !important;
+}
+.kind-toggle input[type="radio"]:checked + label {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+.checkbox-label {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 0.3rem;
+  width: auto !important;
+  margin-right: 1rem;
+  margin-bottom: 0.5rem !important;
+  font-weight: normal;
+}
+.image-preview {
+  display: block;
+  max-width: 200px;
+  max-height: 200px;
+  object-fit: cover;
+  border-radius: 8px;
+  margin: 0.5rem 0 1rem;
+  border: 1px solid var(--border);
 }
 textarea {
   width: 100%;

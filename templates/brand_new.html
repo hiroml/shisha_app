@@ -10,12 +10,13 @@
   <form method="post" action="/brands" enctype="multipart/form-data">
     <label>
       ブランド名
-      <input type="text" name="name" required autofocus>
+      <input type="text" name="name" value="{{ name }}" required autofocus>
     </label>
     <label>
       ロゴ画像（任意、JPEG/PNG/WebP、5MBまで）
-      <input type="file" name="logo" accept="image/jpeg,image/png,image/webp">
+      <input type="file" name="logo" accept="image/jpeg,image/png,image/webp" data-preview="logo-preview">
     </label>
+    <img id="logo-preview" class="image-preview" style="display:none">
     <button type="submit">追加する</button>
   </form>
 </section>

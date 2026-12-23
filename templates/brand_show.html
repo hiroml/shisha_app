@@ -19,7 +19,7 @@
       {% if let Some(path) = flavor.box_image_path %}
       <img class="card-image" src="/uploads/{{ path }}" alt="{{ flavor.name }}">
       {% else %}
-      <div class="card-image card-image--placeholder">No Image</div>
+      <div class="card-image card-image--placeholder">{{ flavor.name }}</div>
       {% endif %}
       <div class="card-body">
         <div>{{ flavor.name }}</div>
@@ -32,9 +32,9 @@
     {% endif %}
   </div>
   {% if is_owner %}
-  <p><a href="/brands">← ブランド一覧へ戻る</a></p>
+  <p><a class="button button--secondary" href="/brands">← ブランド一覧へ戻る</a></p>
   {% else %}
-  <p><a href="/brands?user_id={{ brand.owner_user_id }}">← ブランド一覧へ戻る</a></p>
+  <p><a class="button button--secondary" href="/brands?user_id={{ brand.owner_user_id }}">← ブランド一覧へ戻る</a></p>
   {% endif %}
 </section>
 {% endblock %}

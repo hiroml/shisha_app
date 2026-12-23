@@ -17,7 +17,7 @@
       {% if let Some(path) = brand.logo_image_path %}
       <img class="card-image" src="/uploads/{{ path }}" alt="{{ brand.name }}のロゴ">
       {% else %}
-      <div class="card-image card-image--placeholder">No Image</div>
+      <div class="card-image card-image--placeholder">{{ brand.name }}</div>
       {% endif %}
       <div class="card-body">{{ brand.name }}</div>
     </a>
