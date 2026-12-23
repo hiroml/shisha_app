@@ -18,7 +18,7 @@ pub fn router() -> Router<AppState> {
         .route("/flavors/:id/remaining", post(update_remaining))
         .route("/flavors/:id/rating", post(update_rating))
         .route("/flavors/:id/notes", post(update_notes))
-        .route("/flavors/:id/edit", post(update_details))
+        .route("/flavors/:id/edit", get(edit_form).post(update_details))
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -704,6 +704,56 @@ async fn update_notes(
         .execute(&state.db)
         .await;
     Redirect::to(&format!("/flavors/{id}?tab=rating"))
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+struct FlavorEditRow {
+    id: i64,
+    owner_user_id: i64,
+    name: String,
+    box_image_path: Option<String>,
+    reading: Option<String>,
+}
+
+#[derive(Template)]
+#[template(path = "flavor_edit.html")]
+struct FlavorEditTemplate {
+    display_name: String,
+    id: i64,
+    name: String,
+    box_image_path: Option<String>,
+    reading: Option<String>,
+}
+
+async fn edit_form(
+    current_user: CurrentUser,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> impl IntoResponse {
+    let flavor = sqlx::query_as::<_, FlavorEditRow>(
+        "SELECT id, owner_user_id, name, box_image_path, reading FROM flavors WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_optional(&state.db)
+    .await
+    .ok()
+    .flatten();
+
+    let Some(flavor) = flavor else {
+        return Redirect::to("/flavors").into_response();
+    };
+    if flavor.owner_user_id != current_user.id {
+        return Redirect::to(&format!("/flavors/{id}")).into_response();
+    }
+
+    FlavorEditTemplate {
+        display_name: current_user.display_name,
+        id: flavor.id,
+        name: flavor.name,
+        box_image_path: flavor.box_image_path,
+        reading: flavor.reading,
+    }
+    .into_response()
 }
 
 async fn update_details(

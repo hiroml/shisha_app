@@ -6,7 +6,7 @@ use askama::Template;
 use askama_axum::IntoResponse;
 use axum::extract::{Multipart, Path, Query, State};
 use axum::response::Redirect;
-use axum::routing::{get, post};
+use axum::routing::get;
 use axum::Router;
 use serde::Deserialize;
 
@@ -15,7 +15,7 @@ pub fn router() -> Router<AppState> {
         .route("/brands", get(list).post(create))
         .route("/brands/new", get(new_form))
         .route("/brands/:id", get(show))
-        .route("/brands/:id/edit", post(update))
+        .route("/brands/:id/edit", get(edit_form).post(update))
 }
 
 #[derive(Debug, Deserialize)]
@@ -260,6 +260,41 @@ async fn show(
         brand,
         flavors,
         is_owner,
+    }
+    .into_response()
+}
+
+#[derive(Template)]
+#[template(path = "brand_edit.html")]
+struct BrandEditTemplate {
+    display_name: String,
+    brand: Brand,
+}
+
+async fn edit_form(
+    current_user: CurrentUser,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> impl IntoResponse {
+    let brand = sqlx::query_as::<_, Brand>(
+        "SELECT id, owner_user_id, name, logo_image_path, region, reading FROM brands WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_optional(&state.db)
+    .await
+    .ok()
+    .flatten();
+
+    let Some(brand) = brand else {
+        return Redirect::to("/brands").into_response();
+    };
+    if brand.owner_user_id != current_user.id {
+        return Redirect::to(&format!("/brands/{id}")).into_response();
+    }
+
+    BrandEditTemplate {
+        display_name: current_user.display_name,
+        brand,
     }
     .into_response()
 }

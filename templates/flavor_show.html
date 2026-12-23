@@ -5,7 +5,12 @@
 <section>
   <div class="page-header">
     <h2>{{ name }}</h2>
-    <a class="button button--secondary" href="/brands/{{ brand_id }}">{{ brand_name }} を見る</a>
+    <div class="button-group">
+      {% if is_owner %}
+      <a class="button button--secondary" href="/flavors/{{ id }}/edit">編集</a>
+      {% endif %}
+      <a class="button button--secondary" href="/brands/{{ brand_id }}">{{ brand_name }} を見る</a>
+    </div>
   </div>
   {% if let Some(path) = box_image_path %}
   <img class="detail-image" src="/uploads/{{ path }}" alt="{{ name }}">
@@ -20,6 +25,9 @@
   {% if tab_info %}
   <div class="tab-panel">
     <p>種類: {{ kind_label }}</p>
+    {% if let Some(r) = reading %}
+    <p>よみがな: {{ r }}</p>
+    {% endif %}
     <p>味の系統:
       {% for label in taste_tag_labels %}{{ label }}{% if !loop.last %}, {% endif %}{% endfor %}
       {% if taste_tag_labels.is_empty() %}未設定{% endif %}
@@ -35,30 +43,6 @@
     <p>
       {% for opt in remaining_options %}{% if opt.active %}{{ opt.label }}{% endif %}{% endfor %}
     </p>
-    {% endif %}
-
-    {% if is_owner %}
-    <details class="edit-panel">
-      <summary>画像・よみがなを編集</summary>
-      <form method="post" action="/flavors/{{ id }}/edit" enctype="multipart/form-data">
-        <label>
-          よみがな
-          <input type="text" name="reading" value="{% if let Some(r) = reading %}{{ r }}{% endif %}">
-        </label>
-        <label>
-          画像を変更（任意、ドラッグ&ドロップも可）
-          <span class="dropzone" data-dropzone="box-image-edit-input">
-            <input type="file" id="box-image-edit-input" name="box_image" accept="image/jpeg,image/png,image/webp" data-preview="box-image-edit-preview">
-            <span class="dropzone-label">クリックまたはドラッグ&ドロップで画像を選択</span>
-          </span>
-        </label>
-        <img id="box-image-edit-preview" class="image-preview" style="display:none">
-        {% if box_image_path.is_some() %}
-        <label class="checkbox-label"><input type="checkbox" name="remove_image" value="1"> 画像を削除する</label>
-        {% endif %}
-        <button class="button" type="submit">保存</button>
-      </form>
-    </details>
     {% endif %}
   </div>
   {% else if tab_rating %}

@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}{{ brand.name }}を編集{% endblock %}
+{% block nav %}{% include "_nav.html" %}{% endblock %}
+{% block content %}
+<section class="auth-form">
+  <h2>{{ brand.name }}を編集</h2>
+  {% if let Some(path) = brand.logo_image_path %}
+  <img class="detail-image" src="/uploads/{{ path }}" alt="{{ brand.name }}のロゴ">
+  {% endif %}
+  <form method="post" action="/brands/{{ brand.id }}/edit" enctype="multipart/form-data">
+    <label>
+      よみがな
+      <input type="text" name="reading" value="{% if let Some(r) = brand.reading %}{{ r }}{% endif %}">
+    </label>
+    <label>
+      地域
+      <input type="text" name="region" value="{% if let Some(r) = brand.region %}{{ r }}{% endif %}">
+    </label>
+    <label>
+      ロゴ画像を変更（任意、ドラッグ&ドロップも可）
+      <span class="dropzone" data-dropzone="logo-edit-input">
+        <input type="file" id="logo-edit-input" name="logo" accept="image/jpeg,image/png,image/webp" data-preview="logo-edit-preview">
+        <span class="dropzone-label">クリックまたはドラッグ&ドロップで画像を選択</span>
+      </span>
+    </label>
+    <img id="logo-edit-preview" class="image-preview" style="display:none">
+    {% if brand.logo_image_path.is_some() %}
+    <label class="checkbox-label"><input type="checkbox" name="remove_logo" value="1"> ロゴ画像を削除する</label>
+    {% endif %}
+    <button type="submit">保存</button>
+  </form>
+  <p><a class="button button--secondary" href="/brands/{{ brand.id }}">← {{ brand.name }}に戻る</a></p>
+</section>
+{% endblock %}

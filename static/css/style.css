@@ -173,6 +173,11 @@ main {
   min-width: 160px;
   text-align: center;
 }
+.button-group {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
 .card-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));

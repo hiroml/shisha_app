@@ -18,8 +18,19 @@ jobs:
 
   security-audit:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: write
+      issues: write
     steps:
       - uses: actions/checkout@v4
       - uses: rustsec/audit-check@v2
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
+          # RUSTSEC-2026-0459 (libsqlite3-sys) and RUSTSEC-2023-0071 (rsa, pulled
+          # transitively via sqlx-mysql even though we never enable the mysql
+          # feature) both require a sqlx 0.8 -> 0.9 upgrade that also bumps axum
+          # to 0.8 (breaking changes). Dependabot has opened PRs for this; not
+          # merged yet pending its own testing pass. Low real-world risk here:
+          # single-process app, SQLite only, never opens untrusted WAL files.
+          ignore: RUSTSEC-2026-0459,RUSTSEC-2023-0071

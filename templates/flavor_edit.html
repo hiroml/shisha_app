@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}{{ name }}を編集{% endblock %}
+{% block nav %}{% include "_nav.html" %}{% endblock %}
+{% block content %}
+<section class="auth-form">
+  <h2>{{ name }}を編集</h2>
+  {% if let Some(path) = box_image_path %}
+  <img class="detail-image" src="/uploads/{{ path }}" alt="{{ name }}">
+  {% endif %}
+  <form method="post" action="/flavors/{{ id }}/edit" enctype="multipart/form-data">
+    <label>
+      よみがな
+      <input type="text" name="reading" value="{% if let Some(r) = reading %}{{ r }}{% endif %}">
+    </label>
+    <label>
+      画像を変更（任意、ドラッグ&ドロップも可）
+      <span class="dropzone" data-dropzone="box-image-edit-input">
+        <input type="file" id="box-image-edit-input" name="box_image" accept="image/jpeg,image/png,image/webp" data-preview="box-image-edit-preview">
+        <span class="dropzone-label">クリックまたはドラッグ&ドロップで画像を選択</span>
+      </span>
+    </label>
+    <img id="box-image-edit-preview" class="image-preview" style="display:none">
+    {% if box_image_path.is_some() %}
+    <label class="checkbox-label"><input type="checkbox" name="remove_image" value="1"> 画像を削除する</label>
+    {% endif %}
+    <button type="submit">保存</button>
+  </form>
+  <p><a class="button button--secondary" href="/flavors/{{ id }}">← {{ name }}に戻る</a></p>
+</section>
+{% endblock %}
