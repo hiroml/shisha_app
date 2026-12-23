@@ -5,7 +5,7 @@
 <section>
   <div class="page-header">
     <h2>{{ name }}</h2>
-    <a href="/brands/{{ brand_id }}">{{ brand_name }}</a>
+    <a class="button button--secondary" href="/brands/{{ brand_id }}">{{ brand_name }} を見る</a>
   </div>
   {% if let Some(path) = box_image_path %}
   <img class="detail-image" src="/uploads/{{ path }}" alt="{{ name }}">
