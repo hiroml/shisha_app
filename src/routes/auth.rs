@@ -1,8 +1,10 @@
 use crate::auth::{hash_password, verify_password, CurrentUser, SESSION_USER_ID_KEY};
+use crate::login_limit::{client_id, WINDOW_MINUTES};
 use crate::state::AppState;
 use askama::Template;
 use askama_axum::IntoResponse;
 use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::Redirect;
 use axum::routing::{get, post};
 use axum::{Form, Router};
@@ -121,12 +123,27 @@ struct LoginForm {
 async fn login_submit(
     State(state): State<AppState>,
     session: Session,
+    headers: HeaderMap,
     Form(form): Form<LoginForm>,
 ) -> impl IntoResponse {
+    let username = form.username.trim();
+    let Some(attempt) =
+        state
+            .login_limiter
+            .begin(&client_id(&headers), username, std::time::Instant::now())
+    else {
+        let template = LoginTemplate {
+            error: Some(format!(
+                "ログインの失敗が続いたため、一時的に停止しています。{WINDOW_MINUTES}分ほど待ってからもう一度お試しください。"
+            )),
+        };
+        return (StatusCode::TOO_MANY_REQUESTS, template).into_response();
+    };
+
     let row = sqlx::query_as::<_, (i64, String)>(
         "SELECT id, password_hash FROM users WHERE username = ?",
     )
-    .bind(form.username.trim())
+    .bind(username)
     .fetch_optional(&state.db)
     .await
     .ok()
@@ -145,6 +162,8 @@ async fn login_submit(
         }
         .into_response();
     }
+
+    state.login_limiter.succeed(attempt);
 
     if session.cycle_id().await.is_err()
         || session.insert(SESSION_USER_ID_KEY, user_id).await.is_err()
