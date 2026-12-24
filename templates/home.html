@@ -96,36 +96,38 @@
     </a>
     {% endfor %}
     {% if unused.is_empty() %}
-    <p>すべてのフレーバーをミックスに使っています。</p>
+    <p>{% if flavor_count == 0 %}フレーバーを登録すると、ここに表示されます。{% else %}すべてのフレーバーをミックスに使っています。{% endif %}</p>
     {% endif %}
   </div>
 
   <h3>評価ランキング（この台帳）</h3>
-  <div class="card-grid">
+  <div class="ranking-row">
     <div class="card">
       <div class="card-body">
         <strong>フレーバー</strong>
+        {% if top_flavors.is_empty() %}
+        <p class="card-meta">まだ評価がありません。</p>
+        {% else %}
         <ol>
           {% for f in top_flavors %}
           <li><a href="/flavors/{{ f.id }}">{{ f.brand_name }} / {{ f.name }}</a> — {{ "{:.1}"|format(f.avg_rating) }}（{{ f.rating_count }}人）</li>
           {% endfor %}
-          {% if top_flavors.is_empty() %}
-          <li>まだ評価がありません。</li>
-          {% endif %}
         </ol>
+        {% endif %}
       </div>
     </div>
     <div class="card">
       <div class="card-body">
         <strong>ミックス</strong>
+        {% if top_mixes.is_empty() %}
+        <p class="card-meta">まだ評価がありません。</p>
+        {% else %}
         <ol>
           {% for m in top_mixes %}
           <li><a href="/mixes/{{ m.id }}">{{ m.name }}</a> — {{ "{:.1}"|format(m.avg_rating) }}（{{ m.rating_count }}人）</li>
           {% endfor %}
-          {% if top_mixes.is_empty() %}
-          <li>まだ評価がありません。</li>
-          {% endif %}
         </ol>
+        {% endif %}
       </div>
     </div>
   </div>

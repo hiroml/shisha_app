@@ -1608,3 +1608,17 @@ textarea {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+
+/* カードがないときの案内文は、カード1枚分の幅で折り返さず、一覧の幅いっぱいに出す。 */
+.card-grid > p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.ranking-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: 1rem;
+}
+.ranking-row p {
+  margin: 0.4rem 0 0;
+}
