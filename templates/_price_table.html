@@ -1,0 +1,11 @@
+<div class="table-scroll">
+  <table class="inventory-table price-table">
+    <thead><tr><th>ブランド</th><th>1gあたり</th><th>30g</th><th>50g</th><th>100g</th><th>200g</th></tr></thead>
+    <tbody>
+      {% for row in price_rows %}
+      <tr><th scope="row">{{ row.name }}</th><td>{{ row.per_gram }}</td>{% for cell in row.cells %}<td>{{ cell }}</td>{% endfor %}</tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<p class="card-meta">「約」は、販売されているサイズの価格から計算した目安です。1gあたりは、一番小さいサイズの価格から求めています。</p>

@@ -2,8 +2,10 @@ use super::mix_groups::{self, Choice};
 use crate::access::{back_to, IdPath, Viewer};
 use crate::auth::CurrentUser;
 use crate::error::{is_unique_violation, AppError};
+use crate::image_upload::save_uploaded_image;
 use crate::ledger::LedgerOption;
 use crate::models::{empty_string_as_none, none_if_empty, FlavorKind};
+use crate::pricing::{mix_cost, MixCost, Portion, PriceBook, UnitPrice};
 use crate::state::AppState;
 use askama::Template;
 use askama_web::WebTemplate;
@@ -39,6 +41,7 @@ struct MixListItem {
     name: String,
     avg_rating: Option<f64>,
     is_favorite: bool,
+    image_path: Option<String>,
 }
 
 #[derive(Clone, sqlx::FromRow)]
@@ -48,13 +51,27 @@ struct Thumbnail {
     image_path: Option<String>,
 }
 
+#[derive(sqlx::FromRow)]
+struct PortionRow {
+    mix_id: i64,
+    ratio_percent: Option<f64>,
+    grams: Option<f64>,
+    brand_id: i64,
+    price_yen: Option<f64>,
+    capacity_grams: Option<f64>,
+}
+
 #[derive(Clone)]
 struct MixCard {
+    /// ミックス自体の画像。なければ`thumbnails`を並べる。
+    image_path: Option<String>,
     id: i64,
     name: String,
     avg_rating: Option<f64>,
     thumbnails: Vec<Thumbnail>,
     is_favorite: bool,
+    /// 原価。共有画面では出さない。
+    cost: Option<String>,
 }
 
 struct GroupOption {
@@ -197,7 +214,7 @@ pub(super) async fn list(
     let mixes = sqlx::query_as::<_, MixListItem>(
         "SELECT DISTINCT m.id, m.name,
                 (SELECT AVG(rating) FROM mix_ratings WHERE mix_id = m.id) AS avg_rating,
-                m.is_favorite
+                m.is_favorite, m.image_path
          FROM mixes m
          WHERE m.ledger_id = ?
            AND (? = 1 OR m.is_public = 1)
@@ -251,10 +268,34 @@ pub(super) async fn list(
             list.push(row);
         }
     }
+    let mut portions: HashMap<i64, Vec<Portion>> = HashMap::new();
+    if viewer.can_edit() {
+        let book = PriceBook::load(&state, viewer.ledger.id).await?;
+        let rows = sqlx::query_as::<_, PortionRow>(
+            "SELECT mf.mix_id, mf.ratio_percent, mf.grams, f.brand_id, f.price_yen, f.capacity_grams
+             FROM mix_flavors mf JOIN flavors f ON f.id = mf.flavor_id JOIN mixes m ON m.id = mf.mix_id
+             WHERE m.ledger_id = ?",
+        )
+        .bind(viewer.ledger.id)
+        .fetch_all(&state.db)
+        .await?;
+        for row in rows {
+            portions.entry(row.mix_id).or_default().push(Portion {
+                ratio_percent: row.ratio_percent,
+                grams: row.grams,
+                unit: book.unit_price(row.brand_id, row.price_yen, row.capacity_grams),
+            });
+        }
+    }
     let mix_cards: Vec<MixCard> = mixes
         .into_iter()
         .map(|mix| MixCard {
+            image_path: mix.image_path,
             thumbnails: thumbnails.remove(&mix.id).unwrap_or_default(),
+            cost: portions
+                .get(&mix.id)
+                .and_then(|p| mix_cost(p))
+                .map(|c| c.total_text()),
             id: mix.id,
             name: mix.name,
             avg_rating: mix.avg_rating,
@@ -335,12 +376,16 @@ struct FlavorRow {
     brand_id: i64,
     brand_name: String,
     flavor_kind: String,
+    price_yen: Option<f64>,
+    capacity_grams: Option<f64>,
 }
 
 struct FlavorPick {
     id: i64,
     name: String,
     kind_label: &'static str,
+    /// 1gあたりの円。わからなければ空。
+    unit: String,
 }
 
 struct BrandGroup {
@@ -366,6 +411,10 @@ struct MixFormInput {
     flavor_ids: Vec<i64>,
     ratios: HashMap<i64, String>,
     grams: HashMap<i64, String>,
+    /// 今回アップロードされた画像。
+    image_path: Option<String>,
+    remove_image: bool,
+    upload_error: Option<String>,
 }
 
 struct MixItem {
@@ -385,6 +434,8 @@ struct MixFormTemplate {
     mix_id: Option<i64>,
     name: String,
     notes: String,
+    /// 保存済みの画像。
+    image_path: Option<String>,
     is_private: bool,
     groups: Vec<BrandGroup>,
     selected: Vec<SelectedFlavor>,
@@ -399,7 +450,8 @@ async fn render_form(
     error: Option<String>,
 ) -> Result<Response, AppError> {
     let rows = sqlx::query_as::<_, FlavorRow>(
-        "SELECT f.id, f.name, b.id AS brand_id, b.name AS brand_name, f.flavor_kind
+        "SELECT f.id, f.name, b.id AS brand_id, b.name AS brand_name, f.flavor_kind,
+                f.price_yen, f.capacity_grams
          FROM flavors f JOIN brands b ON b.id = f.brand_id
          WHERE f.ledger_id = ? ORDER BY b.name, b.id, f.name",
     )
@@ -420,9 +472,14 @@ async fn render_form(
         })
         .collect();
 
+    let book = PriceBook::load(state, ledger_id).await?;
     let mut groups: Vec<BrandGroup> = Vec::new();
     for row in rows {
         let pick = FlavorPick {
+            unit: book
+                .unit_price(row.brand_id, row.price_yen, row.capacity_grams)
+                .map(|u| u.per_gram().to_string())
+                .unwrap_or_default(),
             id: row.id,
             name: row.name,
             kind_label: FlavorKind::from_str_opt(&row.flavor_kind)
@@ -439,7 +496,14 @@ async fn render_form(
         }
     }
 
+    let (image_path,): (Option<String>,) =
+        sqlx::query_as("SELECT (SELECT image_path FROM mixes WHERE id = ?)")
+            .bind(mix_id)
+            .fetch_one(&state.db)
+            .await?;
+
     Ok(MixFormTemplate {
+        image_path,
         display_name: current_user.display_name,
         current_user_id: current_user.id,
         current_user_avatar: current_user.avatar_image_path,
@@ -455,15 +519,23 @@ async fn render_form(
     .into_response())
 }
 
-async fn read_form(mut multipart: Multipart) -> MixFormInput {
+async fn read_form(mut multipart: Multipart, upload_dir: &str) -> MixFormInput {
     let mut input = MixFormInput::default();
     while let Ok(Some(field)) = multipart.next_field().await {
         let field_name = field.name().unwrap_or_default().to_string();
+        if field_name == "image" {
+            match save_uploaded_image(field, upload_dir, "mixes").await {
+                Ok(uploaded) => input.image_path = uploaded.map(|u| u.relative_path),
+                Err(e) => input.upload_error = Some(e),
+            }
+            continue;
+        }
         let text = field.text().await.unwrap_or_default().trim().to_string();
         match field_name.as_str() {
             "name" => input.name = text,
             "notes" => input.notes = text,
             "is_private" => input.is_private = true,
+            "remove_image" => input.remove_image = true,
             "flavor_ids" => {
                 if let Ok(id) = text.parse() {
                     if !input.flavor_ids.contains(&id) {
@@ -494,6 +566,9 @@ fn parse_amount(text: Option<&String>, max: f64, message: &str) -> Result<Option
 }
 
 fn validate(input: &MixFormInput) -> Result<Vec<MixItem>, String> {
+    if let Some(e) = &input.upload_error {
+        return Err(e.clone());
+    }
     if input.name.is_empty() {
         return Err("ミックス名を入力してください。".to_string());
     }
@@ -536,11 +611,15 @@ async fn save_mix(
     let id = match mix_id {
         Some(id) => {
             sqlx::query(
-                "UPDATE mixes SET name = ?, notes = ?, is_public = ?, updated_at = datetime('now') WHERE id = ?",
+                "UPDATE mixes SET name = ?, notes = ?, is_public = ?,
+                        image_path = CASE WHEN ? THEN ? ELSE image_path END,
+                        updated_at = datetime('now') WHERE id = ?",
             )
             .bind(&input.name)
             .bind(none_if_empty(&input.notes))
             .bind(!input.is_private)
+            .bind(input.image_path.is_some() || input.remove_image)
+            .bind(&input.image_path)
             .bind(id)
             .execute(&mut *tx)
             .await?;
@@ -551,13 +630,14 @@ async fn save_mix(
             id
         }
         None => sqlx::query(
-            "INSERT INTO mixes (owner_user_id, ledger_id, name, notes, is_public) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO mixes (owner_user_id, ledger_id, name, notes, is_public, image_path) VALUES (?, ?, ?, ?, ?, ?)",
         )
         .bind(owner_user_id)
         .bind(ledger_id)
         .bind(&input.name)
         .bind(none_if_empty(&input.notes))
         .bind(!input.is_private)
+        .bind(&input.image_path)
         .execute(&mut *tx)
         .await?
         .last_insert_rowid(),
@@ -627,7 +707,7 @@ async fn create(
         viewer,
         &state,
         None,
-        read_form(multipart).await,
+        read_form(multipart, &state.upload_dir).await,
     )
     .await
 }
@@ -716,7 +796,7 @@ async fn update(
         viewer,
         &state,
         Some(id),
-        read_form(multipart).await,
+        read_form(multipart, &state.upload_dir).await,
     )
     .await
 }
@@ -742,6 +822,7 @@ struct MixDetailRow {
     notes: Option<String>,
     is_public: bool,
     is_favorite: bool,
+    image_path: Option<String>,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -751,6 +832,16 @@ struct MixFlavorRow {
     box_image_path: Option<String>,
     ratio_percent: Option<f64>,
     grams: Option<f64>,
+    brand_id: i64,
+    price_yen: Option<f64>,
+    capacity_grams: Option<f64>,
+}
+
+/// 原価の内訳1行。
+struct CostLine {
+    name: String,
+    unit: Option<UnitPrice>,
+    cost: Option<String>,
 }
 
 struct MixSegment {
@@ -825,6 +916,10 @@ struct MixShowTemplate {
     comments: Vec<CommentView>,
     is_public: bool,
     is_favorite: bool,
+    image_path: Option<String>,
+    /// 原価。共有画面では出さない。
+    cost: Option<MixCost>,
+    cost_lines: Vec<CostLine>,
     groups: Vec<Choice>,
 }
 
@@ -837,14 +932,15 @@ pub(super) async fn show(
         return Ok(back_to(&viewer, "/mixes"));
     }
     let mix = sqlx::query_as::<_, MixDetailRow>(
-        "SELECT id, name, notes, is_public, is_favorite FROM mixes WHERE id = ?",
+        "SELECT id, name, notes, is_public, is_favorite, image_path FROM mixes WHERE id = ?",
     )
     .bind(id)
     .fetch_one(&state.db)
     .await?;
 
     let flavors = sqlx::query_as::<_, MixFlavorRow>(
-        "SELECT f.id, f.name, f.box_image_path, mf.ratio_percent, mf.grams
+        "SELECT f.id, f.name, f.box_image_path, mf.ratio_percent, mf.grams,
+                f.brand_id, f.price_yen, f.capacity_grams
          FROM mix_flavors mf JOIN flavors f ON f.id = mf.flavor_id
          WHERE mf.mix_id = ? ORDER BY mf.rowid",
     )
@@ -915,7 +1011,35 @@ pub(super) async fn show(
         .await?;
 
     let groups = mix_groups::choices_for_mix(&state, viewer.ledger.id, id).await?;
+    let mut cost = None;
+    let mut cost_lines = Vec::new();
+    if viewer.can_edit() {
+        let book = PriceBook::load(&state, viewer.ledger.id).await?;
+        let portions: Vec<Portion> = flavors
+            .iter()
+            .map(|f| Portion {
+                ratio_percent: f.ratio_percent,
+                grams: f.grams,
+                unit: book.unit_price(f.brand_id, f.price_yen, f.capacity_grams),
+            })
+            .collect();
+        cost = mix_cost(&portions);
+        if let Some(c) = &cost {
+            cost_lines = flavors
+                .iter()
+                .zip(&portions)
+                .zip(&c.costs)
+                .map(|((f, p), cost)| CostLine {
+                    name: f.name.clone(),
+                    unit: p.unit,
+                    cost: cost.map(crate::pricing::yen),
+                })
+                .collect();
+        }
+    }
     Ok(MixShowTemplate {
+        cost,
+        cost_lines,
         viewer,
         id: mix.id,
         name: mix.name,
@@ -931,6 +1055,7 @@ pub(super) async fn show(
         comments,
         is_public: mix.is_public,
         is_favorite: mix.is_favorite,
+        image_path: mix.image_path,
         groups,
     }
     .into_response())

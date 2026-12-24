@@ -22,7 +22,7 @@
           <summary>{{ g.name }} <span class="card-meta">{{ g.flavors.len() }}種類</span></summary>
           <div class="mix-options">
             {% for f in g.flavors %}
-            <button type="button" class="mix-option" data-id="{{ f.id }}" data-name="{{ f.name }}" data-brand="{{ g.name }}" aria-pressed="false">{{ f.name }} <span class="card-meta">{{ f.kind_label }}</span></button>
+            <button type="button" class="mix-option" data-id="{{ f.id }}" data-name="{{ f.name }}" data-brand="{{ g.name }}" data-unit="{{ f.unit }}" aria-pressed="false">{{ f.name }} <span class="card-meta">{{ f.kind_label }}</span></button>
             {% endfor %}
           </div>
         </details>
@@ -33,6 +33,7 @@
         <h3>2. 配合を決める</h3>
         <div class="mix-bar" data-mix-bar role="img" aria-label="配合割合"></div>
         <p class="card-meta" data-mix-total aria-live="polite"></p>
+        <p class="mix-cost" data-mix-cost aria-live="polite"></p>
         <div data-mix-rows>
           {% for s in selected %}
           <div class="mix-row" data-id="{{ s.id }}">
@@ -57,6 +58,19 @@
     <label class="field">メモ
       <textarea name="notes" placeholder="配合のメモなど">{{ notes }}</textarea>
     </label>
+    <label class="field">画像（任意。なければフレーバーの画像を並べて表示します。5MBまで。ドラッグ&ドロップや貼り付けも可）
+      <span class="dropzone" data-dropzone="mix-image-input">
+        <input type="file" id="mix-image-input" name="image" accept="image/jpeg,image/png,image/webp,image/avif" data-preview="mix-image-preview">
+        <span class="dropzone-label">クリックまたはドラッグ&ドロップで画像を選択</span>
+      </span>
+    </label>
+    <img id="mix-image-preview" class="image-preview" style="display:none" alt="">
+    {% if let Some(path) = image_path %}
+    <div class="current-image">
+      <img class="image-preview" src="/uploads/{{ path }}" alt="今の画像">
+      <label class="checkbox-label"><input type="checkbox" name="remove_image" value="1"> 今の画像を削除する</label>
+    </div>
+    {% endif %}
     <label class="switch">
       <input type="checkbox" name="is_private" value="1" {% if is_private %}checked{% endif %}>
       <span class="switch-track"></span>
@@ -77,7 +91,7 @@
       <button type="button" class="button button--danger button--small" data-remove>✕</button>
     </div>
   </template>
-  <script src="/static/js/mix-form.js" defer></script>
+  <script src="/static/js/mix-form.js?v=6" defer></script>
   {% endif %}
 </section>
 {% endblock %}

@@ -8,6 +8,7 @@ mod image_upload;
 mod ledger;
 mod login_limit;
 mod models;
+mod pricing;
 mod routes;
 mod state;
 mod taste_category;

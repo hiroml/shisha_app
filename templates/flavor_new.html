@@ -43,6 +43,10 @@
       <input type="number" name="capacity_grams" min="0.1" step="any" inputmode="decimal" value="{{ capacity_grams }}" placeholder="例: 250">
     </label>
     {% include "_capacity_presets.html" %}
+    <label>
+      値段（上の内容量分の円、任意。未入力ならブランドの標準価格で計算します）
+      <input type="number" name="price_yen" min="1" step="any" inputmode="decimal" value="{{ price_yen }}" placeholder="例: 1750">
+    </label>
     <label>種類</label>
     <div class="kind-toggle">
       {% for opt in kind_options %}

@@ -25,7 +25,8 @@ async fn own(
              OR EXISTS (
                 SELECT 1 FROM ledgers l
                 WHERE l.id IN (SELECT ledger_id FROM brands WHERE logo_image_path = ?2
-                               UNION ALL SELECT ledger_id FROM flavors WHERE box_image_path = ?2)
+                               UNION ALL SELECT ledger_id FROM flavors WHERE box_image_path = ?2
+                               UNION ALL SELECT ledger_id FROM mixes WHERE image_path = ?2)
                   AND (l.owner_user_id = ?1 OR EXISTS (
                         SELECT 1 FROM ledger_members m WHERE m.ledger_id = l.id AND m.user_id = ?1)))",
     )
@@ -46,7 +47,8 @@ pub(super) async fn shared(
             SELECT 1 FROM users u WHERE u.share_token = ?1 AND (
                 u.avatar_image_path = ?2
                 OR EXISTS (SELECT 1 FROM brands WHERE logo_image_path = ?2 AND owner_user_id = u.id)
-                OR EXISTS (SELECT 1 FROM flavors WHERE box_image_path = ?2 AND owner_user_id = u.id)))",
+                OR EXISTS (SELECT 1 FROM flavors WHERE box_image_path = ?2 AND owner_user_id = u.id)
+                OR EXISTS (SELECT 1 FROM mixes WHERE image_path = ?2 AND owner_user_id = u.id AND is_public = 1)))",
     )
     .bind(&token)
     .bind(&path)

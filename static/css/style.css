@@ -1793,3 +1793,108 @@ button.dislike-button.active:hover {
   width: fit-content;
   margin-bottom: 1rem;
 }
+
+/* --- 原価 --- */
+.cost-panel {
+  max-width: 36rem;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card-bg);
+}
+.cost-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.6rem;
+  margin: 0 0 0.5rem;
+  font-size: 1.5rem;
+  font-weight: bold;
+}
+.cost-total .card-meta {
+  font-weight: normal;
+}
+.cost-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.cost-lines li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.6rem;
+  padding: 0.35rem 0;
+  border-top: 1px solid var(--border);
+}
+.cost-lines strong {
+  margin-left: auto;
+}
+.mix-cost {
+  margin: 0.2rem 0;
+  font-weight: bold;
+}
+.price-rows {
+  margin: 0 0 1rem;
+  padding: 0;
+  border: 0;
+}
+.price-rows legend {
+  padding: 0;
+  margin-bottom: 0.4rem;
+}
+.price-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.4rem;
+}
+.auth-form .price-row input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.price-table th[scope="row"] {
+  font-weight: normal;
+}
+
+/* ブランド順のときの区切り。名前の右に罫線を伸ばす。 */
+.brand-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 1.75rem 0 0.9rem;
+  overflow-wrap: anywhere;
+}
+.brand-divider::after {
+  content: "";
+  flex: 1;
+  min-width: 2rem;
+  border-top: 2px solid var(--border);
+}
+
+/* 右下の「一番上に戻る」ボタン */
+.to-top {
+  position: fixed;
+  right: 1rem;
+  bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.9rem;
+  height: 2.9rem;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--card-bg);
+  color: var(--fg);
+  font-size: 1.25rem;
+  text-decoration: none;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 30%);
+}
+.to-top--hidden {
+  visibility: hidden;
+}
+.make-panel + .detail-image {
+  margin-top: 1rem;
+}

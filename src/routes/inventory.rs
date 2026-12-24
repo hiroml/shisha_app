@@ -2,6 +2,7 @@ use crate::access::Viewer;
 use crate::error::AppError;
 use crate::ledger::LedgerOption;
 use crate::models::{empty_string_as_none, remaining_band, FlavorKind};
+use crate::pricing::{price_row, PriceBook, PriceRow};
 use crate::state::AppState;
 use askama::Template;
 use askama_web::WebTemplate;
@@ -24,6 +25,12 @@ struct InventoryRow {
     flavor_kind: String,
     remaining_percent: f64,
     avg_rating: Option<f64>,
+    brand_id: i64,
+    price_yen: Option<f64>,
+    capacity_grams: Option<f64>,
+    /// 1gあたりの単価。共有画面では出さない。
+    #[sqlx(skip)]
+    unit_price: Option<String>,
 }
 
 impl InventoryRow {
@@ -93,6 +100,7 @@ struct KindOption {
 struct InventoryTemplate {
     viewer: Viewer,
     rows: Vec<InventoryRow>,
+    price_rows: Vec<PriceRow>,
     q: String,
     kind_options: Vec<KindOption>,
     brand_options: Vec<BrandFilterOption>,
@@ -129,6 +137,7 @@ pub(super) async fn show(
     // 埋め込むのは`sort_column`と`dir`の固定文字列だけ。入力値はすべてbindで渡す。
     let sql = format!(
         "SELECT f.id, f.name, b.name AS brand_name, f.flavor_kind, f.remaining_percent,
+                f.brand_id, f.price_yen, f.capacity_grams,
                 (SELECT AVG(rating) FROM flavor_ratings WHERE flavor_id = f.id) AS avg_rating
          FROM flavors f
          JOIN brands b ON b.id = f.brand_id
@@ -139,7 +148,7 @@ pub(super) async fn show(
          ORDER BY {order_by}"
     );
 
-    let rows = sqlx::query_as::<_, InventoryRow>(AssertSqlSafe(sql))
+    let mut rows = sqlx::query_as::<_, InventoryRow>(AssertSqlSafe(sql))
         .bind(viewer.ledger.id)
         .bind(&q_trim)
         .bind(&like)
@@ -162,19 +171,41 @@ pub(super) async fn show(
         })
         .collect();
 
-    let brand_options = sqlx::query_as::<_, BrandRow>(
+    let brands = sqlx::query_as::<_, BrandRow>(
         "SELECT id, name FROM brands WHERE ledger_id = ? ORDER BY name",
     )
     .bind(viewer.ledger.id)
     .fetch_all(&state.db)
-    .await?
-    .into_iter()
-    .map(|b| BrandFilterOption {
-        selected: Some(b.id) == query.brand_id,
-        id: b.id,
-        name: b.name,
-    })
-    .collect();
+    .await?;
+
+    let mut price_rows = Vec::new();
+    if viewer.can_edit() {
+        let book = PriceBook::load(&state, viewer.ledger.id).await?;
+        for row in &mut rows {
+            row.unit_price = book
+                .unit_price(row.brand_id, row.price_yen, row.capacity_grams)
+                .map(|u| {
+                    format!(
+                        "{}{}",
+                        if u.is_default { "約" } else { "" },
+                        u.per_gram_text()
+                    )
+                });
+        }
+        price_rows = brands
+            .iter()
+            .filter_map(|b| price_row(&b.name, book.prices(b.id)))
+            .collect();
+    }
+
+    let brand_options = brands
+        .into_iter()
+        .map(|b| BrandFilterOption {
+            selected: Some(b.id) == query.brand_id,
+            id: b.id,
+            name: b.name,
+        })
+        .collect();
 
     let base_url = format!(
         "{}&brand_id={}",
@@ -210,6 +241,7 @@ pub(super) async fn show(
         ledgers: viewer.ledgers(&state).await?,
         viewer,
         rows,
+        price_rows,
         q: query.q,
         kind_options,
         brand_options,

@@ -4,6 +4,7 @@
   const rows = form.querySelector("[data-mix-rows]");
   const bar = form.querySelector("[data-mix-bar]");
   const total = form.querySelector("[data-mix-total]");
+  const cost = form.querySelector("[data-mix-cost]");
   const empty = form.querySelector("[data-mix-empty]");
   const even = form.querySelector("[data-mix-even]");
   const search = form.querySelector("[data-mix-search]");
@@ -19,6 +20,24 @@
     el.className = el.className.replace(/\s*mix-color-\d/g, "");
     el.classList.add("mix-color-" + (index < 8 ? index + 1 : 0));
   };
+
+  // 計算の決まりはサーバー側(src/pricing.rs)と同じ。使用量(g)がなければ、1回15gとして割合から出す。
+  function costText(list, ratios, grams) {
+    const estimated = !grams.some((v) => v > 0);
+    const sum = ratios.reduce((a, b) => a + b, 0);
+    let yen = 0;
+    let missing = 0;
+    list.forEach((row, i) => {
+      const unit = parseFloat(options.find((o) => o.dataset.id === row.dataset.id).dataset.unit) || 0;
+      const amount = estimated ? (sum > 0 ? (ratios[i] / sum) * 15 : 0) : grams[i];
+      if (unit > 0 && amount > 0) yen += unit * amount;
+      else missing += 1;
+    });
+    if (!(yen > 0)) return "";
+    return "原価 約" + Math.round(yen).toLocaleString("ja-JP") + "円" +
+      (estimated ? "（15gで作った場合の目安）" : "") +
+      (missing > 0 ? "　量か値段がない" + missing + "種類は含みません" : "");
+  }
 
   function refresh() {
     const list = allRows();
@@ -49,6 +68,7 @@
     } else {
       total.textContent = sum > 0 ? "合計 " + round1(sum) + "g" : "";
     }
+    cost.textContent = costText(list, ratios, grams);
     empty.hidden = list.length > 0;
     even.hidden = list.length < 2;
 

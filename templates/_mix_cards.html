@@ -2,6 +2,9 @@
   {% for mix in cards %}
   <div class="mix-card">
     <a class="card" href="{{ viewer.base() }}/mixes/{{ mix.id }}">
+      {% if let Some(path) = mix.image_path %}
+      <img class="card-image" src="{{ viewer.base() }}/uploads/{{ path }}" alt="{{ mix.name }}">
+      {% else %}
       <div class="mix-thumbs">
         {% for thumb in mix.thumbnails %}
         {% if let Some(path) = thumb.image_path %}
@@ -11,8 +14,10 @@
         {% endif %}
         {% endfor %}
       </div>
+      {% endif %}
       <div class="card-body">
         <div>{{ mix.name }}</div>
+        {% if let Some(c) = mix.cost %}<div class="card-meta">原価: 約{{ c }}</div>{% endif %}
         {% if let Some(r) = mix.avg_rating %}
         <div class="card-meta">評価: {{ "{:.1}"|format(r) }} / 5</div>
         {% endif %}
