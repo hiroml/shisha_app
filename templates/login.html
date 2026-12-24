@@ -17,6 +17,10 @@
     </label>
     <button type="submit">ログイン</button>
   </form>
+  {% if google_enabled %}
+  <p class="auth-divider">または</p>
+  <a class="button button--secondary auth-google" href="/auth/google">Googleで続ける</a>
+  {% endif %}
   <p><a href="/register">アカウントを新規作成する</a></p>
 </section>
 {% endblock %}

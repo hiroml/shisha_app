@@ -183,11 +183,25 @@ struct ProfileEditTemplate {
     current_user_is_admin: bool,
     bio: Option<String>,
     avatar_image_path: Option<String>,
+    google_enabled: bool,
+    google_linked: bool,
+    google_in_use: bool,
+    has_password: bool,
 }
 
-async fn edit_form(current_user: CurrentUser, State(state): State<AppState>) -> impl IntoResponse {
-    let row = sqlx::query_as::<_, (Option<String>, Option<String>)>(
-        "SELECT bio, avatar_image_path FROM users WHERE id = ?",
+#[derive(Deserialize)]
+struct ProfileEditQuery {
+    #[serde(default)]
+    google: String,
+}
+
+async fn edit_form(
+    current_user: CurrentUser,
+    State(state): State<AppState>,
+    Query(query): Query<ProfileEditQuery>,
+) -> impl IntoResponse {
+    let row = sqlx::query_as::<_, (Option<String>, Option<String>, bool, bool)>(
+        "SELECT bio, avatar_image_path, google_sub IS NOT NULL, password_hash <> '' FROM users WHERE id = ?",
     )
     .bind(current_user.id)
     .fetch_optional(&state.db)
@@ -195,7 +209,8 @@ async fn edit_form(current_user: CurrentUser, State(state): State<AppState>) -> 
     .ok()
     .flatten();
 
-    let (bio, avatar_image_path) = row.unwrap_or((None, None));
+    let (bio, avatar_image_path, google_linked, has_password) =
+        row.unwrap_or((None, None, false, true));
 
     ProfileEditTemplate {
         display_name: current_user.display_name,
@@ -204,6 +219,10 @@ async fn edit_form(current_user: CurrentUser, State(state): State<AppState>) -> 
         current_user_is_admin: current_user.is_admin,
         bio,
         avatar_image_path,
+        google_enabled: state.google.is_some(),
+        google_linked,
+        google_in_use: query.google == "in_use",
+        has_password,
     }
 }
 

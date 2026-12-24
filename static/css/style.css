@@ -300,9 +300,13 @@ main {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--fg);
-  opacity: 0.5;
-  font-size: 0.85rem;
+  padding: 0.6rem;
+  color: var(--fg-muted);
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-align: center;
+  overflow-wrap: anywhere;
+  overflow: hidden;
 }
 .card-body {
   padding: 0.6rem;
@@ -357,12 +361,34 @@ main {
   background: var(--border);
 }
 .mix-thumb--placeholder {
-  background: var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.3rem;
+  color: var(--fg-muted);
+  font-size: 0.75rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+  overflow: hidden;
 }
 .detail-image {
   max-width: 240px;
   border-radius: 8px;
   margin-bottom: 1rem;
+}
+.detail-image--placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1 / 1;
+  padding: 1rem;
+  background: var(--border);
+  color: var(--fg-muted);
+  font-size: 1.2rem;
+  font-weight: 600;
+  text-align: center;
+  overflow-wrap: anywhere;
+  overflow: hidden;
 }
 .tabs {
   display: flex;
@@ -1338,4 +1364,13 @@ textarea {
   .js .app-nav {
     transition: none;
   }
+}
+.auth-divider {
+  margin: 1rem 0;
+  text-align: center;
+  color: var(--fg-muted);
+}
+.auth-google {
+  display: block;
+  text-align: center;
 }

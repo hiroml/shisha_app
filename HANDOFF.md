@@ -5,4 +5,4 @@
 ## 残っていること
 1. **ロゴ画像の残り2件（MAZAYA、KRAKEN）**: `docs/brand-templates.md`の表のファイル名で`static/images/brand-logos/`に置くだけで反映される。
 2. **ユーザーの判断待ち**: `docs/requirements.md`の「改善案（QA待ち）」。
-3. **Googleなどの外部認証**: どのサービスを使うか未定（QA待ち）。
+3. **Googleログインの設定**: 実装済み。`docs/google-login.md`の手順でクライアントIDを登録すると使える。

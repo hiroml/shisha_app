@@ -25,5 +25,20 @@
     {% endif %}
     <button type="submit">保存</button>
   </form>
+  {% if google_enabled %}
+  <h3>Googleでのログイン</h3>
+  {% if google_in_use %}
+  <p class="error" role="alert">そのGoogleアカウントは、別のアカウントと連携済みです。</p>
+  {% endif %}
+  {% if !google_linked %}
+  <p class="card-meta">連携すると、次からGoogleでもログインできます。</p>
+  <form method="post" action="/profile/google/link"><button type="submit">Googleと連携する</button></form>
+  {% else if has_password %}
+  <p class="card-meta">連携済みです。</p>
+  <form method="post" action="/profile/google/unlink" data-confirm="Googleとの連携を解除しますか？"><button type="submit">連携を解除する</button></form>
+  {% else %}
+  <p class="card-meta">連携済みです。パスワードを設定していないため、解除はできません。</p>
+  {% endif %}
+  {% endif %}
 </section>
 {% endblock %}
