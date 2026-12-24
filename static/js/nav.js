@@ -2,8 +2,9 @@
   document.addEventListener("DOMContentLoaded", () => {
     const path = window.location.pathname;
     document.querySelectorAll(".app-nav a").forEach((link) => {
-      const href = link.getAttribute("href");
-      if (href && href !== "/" && (path === href || path.startsWith(href + "/"))) {
+      const target = link.pathname;
+      const inside = !link.hasAttribute("data-exact") && path.startsWith(target + "/");
+      if (target !== "/" && (path === target || inside)) {
         link.classList.add("active");
       }
     });
@@ -43,10 +44,10 @@
       });
     });
 
-    const shareUrl = document.querySelector("[data-share-url]");
-    if (shareUrl) {
+    document.querySelectorAll(".share-row").forEach((row) => {
+      const shareUrl = row.querySelector("[data-share-url]");
       shareUrl.value = window.location.origin + shareUrl.value;
-      const copy = document.querySelector("[data-copy-share]");
+      const copy = row.querySelector("[data-copy-share]");
       copy.addEventListener("click", async () => {
         shareUrl.select();
         try {
@@ -56,6 +57,6 @@
           copy.textContent = "選択中のURLをコピーしてください";
         }
       });
-    }
+    });
   });
 })();

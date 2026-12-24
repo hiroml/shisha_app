@@ -7,7 +7,7 @@
   <p class="card-meta">管理者だけが見られます。他の人のコレクションを見るには、本人から共有URLを受け取ってください。</p>
   <div class="table-scroll">
     <table class="inventory-table">
-      <thead><tr><th>表示名</th><th>ユーザー名</th><th>フレーバー数</th><th>登録日</th></tr></thead>
+      <thead><tr><th>表示名</th><th>ユーザー名</th><th>フレーバー数</th><th>登録日</th><th>管理者</th></tr></thead>
       <tbody>
         {% for user in users %}
         <tr>
@@ -15,6 +15,19 @@
           <td>{{ user.username }}</td>
           <td>{{ user.flavor_count }}</td>
           <td>{{ user.created_at }}</td>
+          <td>
+            {% if !user.is_admin %}
+            <form method="post" action="/admin/users/{{ user.id }}/grant" class="inline-form" data-confirm="{{ user.display_name }}（{{ user.username }}）を管理者にしますか？ 全ユーザーの一覧・要望・管理者の設定を扱えるようになります。">
+              <button type="submit" class="button button--secondary button--small">管理者にする</button>
+            </form>
+            {% else if admin_count > 1 %}
+            <form method="post" action="/admin/users/{{ user.id }}/revoke" class="inline-form" data-confirm="{% if user.id == current_user_id %}自分の管理者権限を外しますか？ 元に戻すには、他の管理者に頼む必要があります。{% else %}{{ user.display_name }}（{{ user.username }}）の管理者権限を外しますか？{% endif %}">
+              <button type="submit" class="button button--danger button--small">権限を外す</button>
+            </form>
+            {% else %}
+            <span class="card-meta">最後の管理者</span>
+            {% endif %}
+          </td>
         </tr>
         {% endfor %}
       </tbody>

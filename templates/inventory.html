@@ -1,20 +1,19 @@
 {% extends "base.html" %}
 {% block title %}在庫管理{% endblock %}
-{% block nav %}{% include "_nav.html" %}{% endblock %}
+{% block nav %}{% include "_viewer_nav.html" %}{% endblock %}
 {% block content %}
 <section>
   <div class="page-header">
-    {% if let Some(owner) = owner_display_name %}
+    {% if let Some(owner) = viewer.owner_name() %}
     <h2>{{ owner }} さんの在庫管理</h2>
     {% else %}
     <h2>在庫管理</h2>
     {% endif %}
   </div>
   {% include "_ledger_switcher.html" %}
-  <form class="filter-bar" method="get" action="/inventory">
-    {% if owner_display_name.is_some() %}
-    <input type="hidden" name="user_id" value="{{ target_user_id }}">
-    <input type="hidden" name="ledger_id" value="{{ target_ledger_id }}">
+  <form class="filter-bar" method="get" action="{{ viewer.base() }}/inventory">
+    {% if viewer.is_shared() %}
+    <input type="hidden" name="ledger_id" value="{{ viewer.ledger.id }}">
     {% endif %}
     <label>
       フリーワード
@@ -54,7 +53,7 @@
       <tbody>
         {% for row in rows %}
         <tr>
-          <td><a href="/flavors/{{ row.id }}">{{ row.name }}</a></td>
+          <td><a href="{{ viewer.base() }}/flavors/{{ row.id }}">{{ row.name }}</a></td>
           <td>{{ row.brand_name }}</td>
           <td>{{ row.kind_label() }}</td>
           <td>

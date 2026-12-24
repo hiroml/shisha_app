@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}統計{% endblock %}
+{% block nav %}{% include "_viewer_nav.html" %}{% endblock %}
+{% block content %}
+<section>
+  <div class="page-header">
+    {% if let Some(owner) = viewer.owner_name() %}
+    <h2>{{ owner }} さんの統計</h2>
+    {% else %}
+    <h2>統計</h2>
+    {% endif %}
+  </div>
+  {% include "_ledger_switcher.html" %}
+
+  <div class="stat-row">
+    <a class="card card-body" href="{{ viewer.url("/brands") }}"><span class="card-meta">ブランド</span><span class="stat-number">{{ brand_count }}</span></a>
+    <a class="card card-body" href="{{ viewer.url("/flavors") }}"><span class="card-meta">フレーバー</span><span class="stat-number">{{ flavor_count }}</span></a>
+    <a class="card card-body" href="{{ viewer.url("/mixes") }}"><span class="card-meta">ミックス</span><span class="stat-number">{{ mix_count }}</span></a>
+    <a class="card card-body" href="{{ viewer.url("/inventory") }}"><span class="card-meta">平均の残量</span><span class="stat-number">{{ avg_remaining }}%</span></a>
+  </div>
+  {% if grams_flavor_count > 0 %}
+  <p class="card-meta">残りの合計は約{{ remaining_grams }}gです（内容量を登録した{{ grams_flavor_count }}種類の分）。</p>
+  {% endif %}
+
+  {% if flavor_count == 0 %}
+  <p>フレーバーを登録すると、ここにグラフが表示されます。</p>
+  {% else %}
+  <p class="card-meta">項目名を押すと、当てはまるフレーバーを表示します。</p>
+  <div class="chart-row">
+    <figure class="card card-body chart">
+      <figcaption>種類</figcaption>
+      {% let chart = kind_bars.as_slice() %}{% include "_stat_bars.html" %}
+    </figure>
+    <figure class="card card-body chart">
+      <figcaption>残量</figcaption>
+      <div class="stock-bar" aria-hidden="true">
+        {% if stock_high > 0 %}<span class="stock-high" style="flex-grow: {{ stock_high }}"></span>{% endif %}
+        {% if stock_mid > 0 %}<span class="stock-mid" style="flex-grow: {{ stock_mid }}"></span>{% endif %}
+        {% if stock_low > 0 %}<span class="stock-low" style="flex-grow: {{ stock_low }}"></span>{% endif %}
+      </div>
+      <ul class="chart-legend">
+        <li><span class="swatch stock-high"></span>十分（50%以上）<strong>{{ stock_high }}</strong></li>
+        <li><span class="swatch stock-mid"></span>半分以下（20〜50%）<strong>{{ stock_mid }}</strong></li>
+        <li><span class="swatch stock-low"></span>少なめ（20%未満）<strong>{{ stock_low }}</strong></li>
+      </ul>
+    </figure>
+    <figure class="card card-body chart">
+      <figcaption>味の系統</figcaption>
+      {% let chart = taste_bars.as_slice() %}{% include "_stat_bars.html" %}
+      <p class="card-meta">1つのフレーバーに複数の系統を付けられるため、合計は100%を超えることがあります。</p>
+    </figure>
+    {% if !cross_rows.is_empty() %}
+    <figure class="card card-body chart">
+      <figcaption>味の系統と種類の組み合わせ</figcaption>
+      <div class="table-scroll">
+        <table class="cross-table">
+          <thead><tr><th></th>{% for label in cross_labels %}<th scope="col">{{ label }}</th>{% endfor %}</tr></thead>
+          <tbody>
+            {% for row in cross_rows %}
+            <tr><th scope="row">{{ row.label }}</th>{% for cell in row.cells %}<td><span class="cross-shade" style="opacity: {{ cell.level }}"></span><span class="cross-count">{{ cell.count }}</span></td>{% endfor %}</tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="card-meta">色が濃いほど、持っている数が多い組み合わせです。</p>
+    </figure>
+    {% endif %}
+    <figure class="card card-body chart">
+      <figcaption>ブランド</figcaption>
+      {% let chart = brand_bars.as_slice() %}{% include "_stat_bars.html" %}
+      {% if other_brand_count > 0 %}<p class="card-meta">多い順に{{ brand_bars.len() }}件を表示しています（ほか{{ other_brand_count }}ブランド）。</p>{% endif %}
+    </figure>
+    <figure class="card card-body chart">
+      <figcaption>ブランドの地域</figcaption>
+      {% let chart = region_bars.as_slice() %}{% include "_stat_bars.html" %}
+    </figure>
+    <figure class="card card-body chart">
+      <figcaption>評価（全ユーザーの平均）</figcaption>
+      {% if rated_count > 0 %}
+      {% let chart = rating_bars.as_slice() %}{% include "_stat_bars.html" %}
+      {% endif %}
+      <p class="card-meta">評価済み {{ rated_count }}種類 / まだ評価していない {{ flavor_count - rated_count }}種類</p>
+    </figure>
+    <figure class="card card-body chart">
+      <figcaption>登録したフレーバー（直近12か月）</figcaption>
+      {% let columns = added_columns.as_slice() %}{% include "_stat_columns.html" %}
+    </figure>
+    {% if make_count > 0 %}
+    <figure class="card card-body chart">
+      <figcaption>ミックスを作った回数（直近12か月）</figcaption>
+      {% let columns = made_columns.as_slice() %}{% include "_stat_columns.html" %}
+      <p class="card-meta">これまでの合計 {{ make_count }}回</p>
+    </figure>
+    {% endif %}
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

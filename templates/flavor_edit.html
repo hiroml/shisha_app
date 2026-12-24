@@ -7,6 +7,9 @@
   {% if let Some(path) = box_image_path %}
   <img class="detail-image" src="/uploads/{{ path }}" alt="{{ name }}">
   {% endif %}
+  {% if let Some(message) = error %}
+  <p class="error" role="alert">{{ message }}</p>
+  {% endif %}
   <form method="post" action="/flavors/{{ id }}/edit" enctype="multipart/form-data">
     <label>
       フレーバー名
@@ -14,11 +17,11 @@
     </label>
     <label>
       よみがな
-      <input type="text" name="reading" value="{% if let Some(r) = reading %}{{ r }}{% endif %}">
+      <input type="text" name="reading" value="{{ reading }}">
     </label>
     <label>
       容量（満タン時のグラム数、任意。設定すると残量をグラムで入力できます）
-      <input type="number" name="capacity_grams" min="0" step="1" value="{% if let Some(c) = capacity_grams %}{{ c }}{% endif %}">
+      <input type="number" name="capacity_grams" min="0" step="any" value="{{ capacity_grams }}">
     </label>
     {% include "_capacity_presets.html" %}
     <label>種類</label>
@@ -48,6 +51,19 @@
     {% endif %}
     <button type="submit">保存</button>
   </form>
+  <h3 id="delete">フレーバーを削除</h3>
+  {% if used_in.is_empty() %}
+  <form method="post" action="/flavors/{{ id }}/delete" data-confirm="フレーバー「{{ name }}」を削除しますか？ 残量・評価・メモも消え、元に戻せません。">
+    <button type="submit" class="button--danger">削除</button>
+  </form>
+  {% else %}
+  <p class="card-meta">次のミックスで使っているため、削除できません。先にミックスから外してください。</p>
+  <ul>
+    {% for mix in used_in %}
+    <li><a href="/mixes/{{ mix.id }}/edit">{{ mix.name }}</a></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
   <p><a class="button button--secondary" href="/flavors/{{ id }}">← {{ name }}に戻る</a></p>
 </section>
 {% endblock %}

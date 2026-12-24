@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}台帳への招待{% endblock %}
+{% block nav %}{% include "_nav.html" %}{% endblock %}
+{% block content %}
+<section class="auth-form">
+  <h2>台帳「{{ ledger_name }}」への招待</h2>
+  <p>{{ owner_name }} さんの台帳を、一緒に編集できるようになります。</p>
+  <p class="card-meta">ブランド・フレーバー・ミックス・在庫・味の系統を追加、変更、削除できます。{{ display_name }} さんとして参加します。自分の台帳はそのまま残り、いつでも切り替えられます。</p>
+  <form method="post" action="/invite/{{ token }}">
+    <button type="submit">参加する</button>
+  </form>
+  <p><a href="/">参加しない</a></p>
+</section>
+{% endblock %}

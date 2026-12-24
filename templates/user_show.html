@@ -10,25 +10,23 @@
       {% else %}
       <div class="profile-avatar profile-avatar--placeholder">{{ profile_display_name }}</div>
       {% endif %}
-      <h2>{{ profile_display_name }} さん{% if is_self %}（自分）{% endif %}</h2>
+      <h2>{{ profile_display_name }} さん</h2>
     </div>
-    {% if is_self %}
     <div class="button-group">
       <a class="button button--secondary" href="/profile/edit">プロフィールを編集</a>
       {% if share_token.is_some() %}
       <a class="button" href="#share">共有</a>
       {% else %}
-      <form method="post" action="/profile/share" class="inline-form" data-confirm="共有URLを発行しますか？ URLを知っている人は、ログインなしであなたのブランド・フレーバー・公開ミックスを見られるようになります。">
+      <form method="post" action="/profile/share" class="inline-form" data-confirm="共有URLを発行しますか？ URLを知っている人は、ログインなしであなたのブランド・フレーバー・公開ミックス・在庫・統計を見られるようになります。">
         <button type="submit" class="button">共有</button>
       </form>
       {% endif %}
     </div>
-    {% endif %}
   </div>
   {% if let Some(token) = share_token %}
   <div class="share-panel" id="share">
     <strong>共有URL</strong>
-    <p class="card-meta">このURLを知っている人は、ログインなしであなたのブランド・フレーバー・公開ミックスを見られます。</p>
+    <p class="card-meta">このURLを知っている人は、ログインなしであなたのブランド・フレーバー・公開ミックス・在庫・統計を見られます（メモとコメントは、ログインしている人だけに表示されます）。編集はできません。一緒に編集する人は<a href="/ledgers">台帳の画面</a>から招待してください。</p>
     <div class="share-row">
       <input type="text" readonly value="/u/{{ token }}" data-share-url aria-label="共有URL">
       <button type="button" class="button" data-copy-share>コピー</button>
@@ -54,13 +52,13 @@
   </div>
 
   <div class="card-grid">
-    <a class="card" href="/brands?user_id={{ profile_user_id }}">
+    <a class="card" href="/brands">
       <div class="card-body">ブランド一覧を見る</div>
     </a>
-    <a class="card" href="/flavors?user_id={{ profile_user_id }}">
+    <a class="card" href="/flavors">
       <div class="card-body">フレーバー一覧を見る</div>
     </a>
-    <a class="card" href="/mixes?user_id={{ profile_user_id }}">
+    <a class="card" href="/mixes">
       <div class="card-body">ミックス一覧を見る</div>
     </a>
   </div>

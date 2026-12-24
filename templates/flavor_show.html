@@ -1,27 +1,27 @@
 {% extends "base.html" %}
 {% block title %}{{ name }}{% endblock %}
-{% block nav %}{% include "_nav.html" %}{% endblock %}
+{% block nav %}{% include "_viewer_nav.html" %}{% endblock %}
 {% block content %}
 <section>
   <div class="page-header">
     <h2>{{ name }}</h2>
     <div class="button-group">
-      {% if is_owner %}
-      <a class="button button--secondary" href="/flavors/{{ id }}/edit">編集</a>
+      {% if viewer.can_edit() %}
+      <a class="button button--secondary" href="{{ viewer.base() }}/flavors/{{ id }}/edit">編集</a>
       {% endif %}
-      <a class="button button--secondary" href="/brands/{{ brand_id }}">{{ brand_name }} を見る</a>
+      <a class="button button--secondary" href="{{ viewer.base() }}/brands/{{ brand_id }}">{{ brand_name }} を見る</a>
     </div>
   </div>
   {% if let Some(path) = box_image_path %}
-  <img class="detail-image" src="/uploads/{{ path }}" alt="{{ name }}">
+  <img class="detail-image" src="{{ viewer.base() }}/uploads/{{ path }}" alt="{{ name }}">
   {% else %}
   <div class="detail-image detail-image--placeholder">{{ name }}</div>
   {% endif %}
 
   <nav class="tabs" data-slide="#flavor-tab-track">
-    <a href="/flavors/{{ id }}?tab=info" class="{% if tab_info %}active{% endif %}">基本情報</a>
-    <a href="/flavors/{{ id }}?tab=rating" class="{% if tab_rating %}active{% endif %}">評価・メモ</a>
-    <a href="/flavors/{{ id }}?tab=mix" class="{% if tab_mix %}active{% endif %}">ミックス</a>
+    <a href="{{ viewer.base() }}/flavors/{{ id }}?tab=info" class="{% if tab_info %}active{% endif %}">基本情報</a>
+    <a href="{{ viewer.base() }}/flavors/{{ id }}?tab=rating" class="{% if tab_rating %}active{% endif %}">評価・メモ</a>
+    <a href="{{ viewer.base() }}/flavors/{{ id }}?tab=mix" class="{% if tab_mix %}active{% endif %}">ミックス</a>
   </nav>
 
   <div class="tabs-viewport">
@@ -36,7 +36,7 @@
           {% if taste_tag_labels.is_empty() %}未設定{% endif %}
         </p>
         <p>残量: {{ remaining_percent_rounded }}%{% if let Some(capacity) = capacity_grams_rounded %}（{{ remaining_grams_rounded }}g / {{ capacity }}g）{% endif %}</p>
-        {% if is_owner %}
+        {% if viewer.can_edit() %}
         <form method="post" action="/flavors/{{ id }}/remaining" class="stock-form" data-stock-form data-capacity="{% if let Some(capacity) = capacity_grams_rounded %}{{ capacity }}{% endif %}">
           <p class="card-meta">バーをクリックまたはドラッグして、おおよその残量を選んでください。</p>
           <input type="range" class="stock-slider battery--{{ remaining_band }}" name="percent" min="0" max="100" step="0.1" value="{{ remaining_percent }}" style="--fill: {{ remaining_percent }}%" aria-label="残量">
@@ -67,20 +67,24 @@
           （未評価）
           {% endif %}
         </p>
+        {% if viewer.logged_in() %}
         <p>あなたの評価</p>
-        <form method="post" action="/flavors/{{ id }}/rating" class="star-rating">
+        <form method="post" action="{{ viewer.base() }}/flavors/{{ id }}/rating" class="star-rating">
           {% for filled in your_star_filled %}
           <button type="submit" name="rating" value="{{ loop.index }}" class="{% if filled %}filled{% endif %}">★</button>
           {% endfor %}
         </form>
+        {% endif %}
+        {% if viewer.logged_in() %}
         <p>メモ</p>
-        {% if is_owner %}
+        {% if viewer.can_edit() %}
         <form method="post" action="/flavors/{{ id }}/notes">
           <textarea name="notes" placeholder="感想やメモを書く">{{ notes }}</textarea>
           <button class="button" type="submit">メモを保存</button>
         </form>
         {% else %}
         <p>{% if notes.is_empty() %}（メモなし）{% else %}{{ notes }}{% endif %}</p>
+        {% endif %}
         {% endif %}
       </div>
       <div class="tab-panel">
@@ -90,23 +94,19 @@
         <ul>
           {% for mix in mixes %}
           <li>
-            <a href="/mixes/{{ mix.id }}">{{ mix.name }}</a>
+            <a href="{{ viewer.base() }}/mixes/{{ mix.id }}">{{ mix.name }}</a>
             {% if let Some(ratio) = mix.ratio_percent %}（{{ ratio }}%）{% endif %}
           </li>
           {% endfor %}
         </ul>
         {% endif %}
-        {% if is_owner %}
+        {% if viewer.can_edit() %}
         <p><a class="button" href="/mixes/new">ミックスを作成する</a></p>
         {% endif %}
       </div>
     </div>
   </div>
 
-  {% if is_owner %}
-  <p><a class="button button--secondary" href="/flavors">← フレーバー一覧へ戻る</a></p>
-  {% else %}
-  <p><a class="button button--secondary" href="/flavors?user_id={{ owner_user_id }}">← フレーバー一覧へ戻る</a></p>
-  {% endif %}
+  <p><a class="button button--secondary" href="{{ viewer.url("/flavors") }}">← フレーバー一覧へ戻る</a></p>
 </section>
 {% endblock %}

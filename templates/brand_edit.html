@@ -7,6 +7,9 @@
   {% if let Some(path) = brand.logo_image_path %}
   <img class="detail-image" src="/uploads/{{ path }}" alt="{{ brand.name }}のロゴ">
   {% endif %}
+  {% if let Some(message) = error %}
+  <p class="error" role="alert">{{ message }}</p>
+  {% endif %}
   <form method="post" action="/brands/{{ brand.id }}/edit" enctype="multipart/form-data">
     <label>
       ブランド名

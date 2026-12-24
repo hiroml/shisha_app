@@ -1,4 +1,6 @@
 use axum::extract::multipart::Field;
+use std::collections::HashSet;
+use std::time::Duration;
 
 const MAX_UPLOAD_BYTES: usize = 5 * 1024 * 1024;
 const MAX_DIMENSION: u32 = 1600;
@@ -64,4 +66,68 @@ pub async fn save_uploaded_image(
     Ok(Some(UploadedImage {
         relative_path: format!("{subdir}/{filename}"),
     }))
+}
+
+/// どこからも使われなくなった画像を、起動時と1日ごとに消す。
+/// 差し替えや削除のたびに消すのではなくまとめて調べるので、登録に失敗して残った画像も片付く。
+pub async fn cleanup_daily(db: sqlx::SqlitePool, upload_dir: String) {
+    let mut interval = tokio::time::interval(Duration::from_secs(24 * 60 * 60));
+    loop {
+        interval.tick().await;
+        // 保存した直後の画像は、まだDBに書き込まれていないことがある。
+        match remove_unused(&db, &upload_dir, Duration::from_secs(60 * 60)).await {
+            Ok(count) => tracing::info!("removed {count} unused images"),
+            Err(e) => tracing::error!("cleaning up images failed: {e}"),
+        }
+    }
+}
+
+/// 使われていない画像を消して、その数を返す。このアプリが付けた名前(UUID)のファイルだけを対象にする。
+pub async fn remove_unused(
+    db: &sqlx::SqlitePool,
+    upload_dir: &str,
+    min_age: Duration,
+) -> Result<usize, sqlx::Error> {
+    let mut candidates = Vec::new();
+    for subdir in ["brands", "flavors", "avatars"] {
+        let Ok(entries) = std::fs::read_dir(std::path::Path::new(upload_dir).join(subdir)) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let ours = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .is_some_and(|s| uuid::Uuid::parse_str(s).is_ok());
+            let old = entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .is_ok_and(|t| t.elapsed().is_ok_and(|age| age >= min_age));
+            if ours && old {
+                let relative = format!("{subdir}/{}", entry.file_name().to_string_lossy());
+                candidates.push((relative, path));
+            }
+        }
+    }
+    let used: HashSet<String> = sqlx::query_as::<_, (String,)>(
+        "SELECT logo_image_path FROM brands WHERE logo_image_path IS NOT NULL
+         UNION SELECT box_image_path FROM flavors WHERE box_image_path IS NOT NULL
+         UNION SELECT avatar_image_path FROM users WHERE avatar_image_path IS NOT NULL",
+    )
+    .fetch_all(db)
+    .await?
+    .into_iter()
+    .map(|(path,)| path)
+    .collect();
+
+    let mut removed = 0;
+    for (relative, path) in candidates {
+        if !used.contains(&relative) {
+            match std::fs::remove_file(&path) {
+                Ok(()) => removed += 1,
+                Err(e) => tracing::warn!("removing {relative} failed: {e}"),
+            }
+        }
+    }
+    Ok(removed)
 }

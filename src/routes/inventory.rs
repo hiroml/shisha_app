@@ -1,18 +1,16 @@
-use crate::access;
-use crate::auth::CurrentUser;
-use crate::ledger::{self, LedgerOption};
+use crate::access::Viewer;
+use crate::error::AppError;
+use crate::ledger::LedgerOption;
 use crate::models::{empty_string_as_none, remaining_band, FlavorKind};
 use crate::state::AppState;
 use askama::Template;
 use askama_web::WebTemplate;
 use axum::extract::{Query, State};
-use axum::response::IntoResponse;
-use axum::response::Redirect;
+use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
 use serde::Deserialize;
 use sqlx::AssertSqlSafe;
-use tower_sessions::Session;
 
 pub fn router() -> Router<AppState> {
     Router::new().route("/inventory", get(show))
@@ -56,10 +54,6 @@ pub struct InventoryQuery {
     sort: String,
     #[serde(default = "default_dir")]
     dir: String,
-    #[serde(default, deserialize_with = "empty_string_as_none")]
-    user_id: Option<i64>,
-    #[serde(default, deserialize_with = "empty_string_as_none")]
-    ledger_id: Option<i64>,
 }
 
 fn default_sort() -> String {
@@ -97,20 +91,13 @@ struct KindOption {
 #[derive(Template, WebTemplate)]
 #[template(path = "inventory.html")]
 struct InventoryTemplate {
-    display_name: String,
-    current_user_id: i64,
-    current_user_avatar: Option<String>,
-    current_user_is_admin: bool,
+    viewer: Viewer,
     rows: Vec<InventoryRow>,
     q: String,
     kind_options: Vec<KindOption>,
     brand_options: Vec<BrandFilterOption>,
     sort_links: Vec<SortLink>,
-    owner_display_name: Option<String>,
-    target_user_id: i64,
-    target_ledger_id: i64,
     ledgers: Vec<LedgerOption>,
-    is_own: bool,
     ledger_switch_redirect: &'static str,
 }
 
@@ -126,22 +113,11 @@ fn sort_column(sort: &str) -> &'static str {
     }
 }
 
-async fn show(
-    current_user: CurrentUser,
+pub(super) async fn show(
+    viewer: Viewer,
     State(state): State<AppState>,
-    session: Session,
     Query(query): Query<InventoryQuery>,
-) -> impl IntoResponse {
-    let target_user_id = query.user_id.unwrap_or(current_user.id);
-    let is_own = target_user_id == current_user.id;
-    if !access::can_view(&session, &state, current_user.id, target_user_id).await {
-        return Redirect::to("/").into_response();
-    }
-    let target_ledger_id =
-        ledger::resolve_target_ledger_id(&session, &state, target_user_id, is_own, query.ledger_id)
-            .await;
-    let ledgers = ledger::ledger_options(&state, target_user_id, target_ledger_id).await;
-
+) -> Result<Response, AppError> {
     let q_trim = query.q.trim().to_string();
     let like = format!("%{q_trim}%");
     let kind_filter = query.kind.trim().to_string();
@@ -157,25 +133,25 @@ async fn show(
          FROM flavors f
          JOIN brands b ON b.id = f.brand_id
          WHERE f.ledger_id = ?
-           AND (? = '' OR f.name LIKE ? OR b.name LIKE ? OR f.notes LIKE ?)
+           AND (? = '' OR f.name LIKE ? OR b.name LIKE ? OR (? AND f.notes LIKE ?))
            AND (? = '' OR f.flavor_kind = ?)
            AND (? IS NULL OR f.brand_id = ?)
          ORDER BY {order_by}"
     );
 
     let rows = sqlx::query_as::<_, InventoryRow>(AssertSqlSafe(sql))
-        .bind(target_ledger_id)
+        .bind(viewer.ledger.id)
         .bind(&q_trim)
         .bind(&like)
         .bind(&like)
+        .bind(viewer.logged_in())
         .bind(&like)
         .bind(&kind_filter)
         .bind(&kind_filter)
         .bind(query.brand_id)
         .bind(query.brand_id)
         .fetch_all(&state.db)
-        .await
-        .unwrap_or_default();
+        .await?;
 
     let kind_options = FlavorKind::all()
         .into_iter()
@@ -189,10 +165,9 @@ async fn show(
     let brand_options = sqlx::query_as::<_, BrandRow>(
         "SELECT id, name FROM brands WHERE ledger_id = ? ORDER BY name",
     )
-    .bind(target_ledger_id)
+    .bind(viewer.ledger.id)
     .fetch_all(&state.db)
-    .await
-    .unwrap_or_default()
+    .await?
     .into_iter()
     .map(|b| BrandFilterOption {
         selected: Some(b.id) == query.brand_id,
@@ -201,17 +176,11 @@ async fn show(
     })
     .collect();
 
-    let base_qs = format!(
-        "q={}&kind={}&brand_id={}",
-        urlencoding::encode(&query.q),
-        urlencoding::encode(&kind_filter),
+    let base_url = format!(
+        "{}&brand_id={}",
+        viewer.filter_url("/inventory", "q", &query.q),
         query.brand_id.map(|v| v.to_string()).unwrap_or_default()
     );
-    let user_qs = if is_own {
-        String::new()
-    } else {
-        format!("&user_id={target_user_id}&ledger_id={target_ledger_id}")
-    };
 
     let make_sort_link = |label: &'static str, key: &'static str| {
         let next_dir = if query.sort == key && dir == "ASC" {
@@ -221,7 +190,10 @@ async fn show(
         };
         SortLink {
             label,
-            href: format!("/inventory?{base_qs}&sort={key}&dir={next_dir}{user_qs}"),
+            href: format!(
+                "{base_url}&kind={}&sort={key}&dir={next_dir}",
+                urlencoding::encode(&kind_filter)
+            ),
             active: query.sort == key,
         }
     };
@@ -234,34 +206,15 @@ async fn show(
         make_sort_link("評価", "rating"),
     ];
 
-    let owner_display_name = if is_own {
-        None
-    } else {
-        sqlx::query_as::<_, (String,)>("SELECT display_name FROM users WHERE id = ?")
-            .bind(target_user_id)
-            .fetch_optional(&state.db)
-            .await
-            .ok()
-            .flatten()
-            .map(|(n,)| n)
-    };
-
-    InventoryTemplate {
-        display_name: current_user.display_name,
-        current_user_id: current_user.id,
-        current_user_avatar: current_user.avatar_image_path,
-        current_user_is_admin: current_user.is_admin,
+    Ok(InventoryTemplate {
+        ledgers: viewer.ledgers(&state).await?,
+        viewer,
         rows,
         q: query.q,
         kind_options,
         brand_options,
         sort_links,
-        owner_display_name,
-        target_user_id,
-        target_ledger_id,
-        ledgers,
-        is_own,
         ledger_switch_redirect: "/inventory",
     }
-    .into_response()
+    .into_response())
 }

@@ -10,10 +10,11 @@
   <p class="card-meta">台帳はブランド・フレーバー・ミックスをまとめる、名前付きのコレクションです。複数作成して切り替えられます。</p>
 
   {% for l in ledgers %}
-  <div class="ledger-row {% if l.active %}ledger-row--active{% endif %}">
+  <div class="ledger-row {% if l.active %}ledger-row--active{% endif %}" id="ledger-{{ l.id }}">
     <div class="ledger-row-main">
       <strong>{{ l.name }}</strong>
       {% if l.active %}<span class="comment-hidden-badge">使用中</span>{% endif %}
+      {% if let Some(owner) = l.owner_name %}<span class="comment-hidden-badge">{{ owner }} さんの台帳</span>{% endif %}
       <span class="card-meta">ブランド {{ l.brand_count }} / フレーバー {{ l.flavor_count }} / ミックス {{ l.mix_count }}</span>
     </div>
     <div class="button-group">
@@ -22,14 +23,52 @@
         <button type="submit" class="button button--secondary">切り替える</button>
       </form>
       {% endif %}
+      {% if l.owner_name.is_none() %}
       <form method="post" action="/ledgers/{{ l.id }}/rename" class="inline-form ledger-rename-form">
-        <input type="text" name="name" value="{{ l.name }}" required>
+        <input type="text" name="name" value="{{ l.name }}" aria-label="台帳名" required>
         <button type="submit" class="button button--secondary">名前を変更</button>
       </form>
       <form method="post" action="/ledgers/{{ l.id }}/delete" class="inline-form" data-confirm="台帳「{{ l.name }}」を削除しますか？">
         <button type="submit" class="button button--danger">削除</button>
       </form>
+      {% else %}
+      <form method="post" action="/ledgers/{{ l.id }}/leave" class="inline-form" data-confirm="台帳「{{ l.name }}」の編集をやめますか？ もう一度参加するには、招待URLが必要です。">
+        <button type="submit" class="button button--danger">参加をやめる</button>
+      </form>
+      {% endif %}
     </div>
+    {% if l.owner_name.is_none() %}
+    <details class="ledger-members" {% if l.invite_token.is_some() || !l.members.is_empty() %}open{% endif %}>
+      <summary>一緒に編集する人（{{ l.members.len() }}人）</summary>
+      {% for m in l.members %}
+      <div class="member-row">
+        <span>{{ m.display_name }}</span>
+        <form method="post" action="/ledgers/{{ l.id }}/members/{{ m.user_id }}/remove" class="inline-form" data-confirm="{{ m.display_name }} さんを編集メンバーから外しますか？{% if l.invite_token.is_some() %} 招待URLが有効な間は、もう一度参加できます。{% endif %}">
+          <button type="submit" class="button button--danger button--small">外す</button>
+        </form>
+      </div>
+      {% endfor %}
+      {% if let Some(token) = l.invite_token %}
+      <p class="card-meta">編集用の招待URLです。アカウントを持っている人が開くと、この台帳を編集できるようになります。閲覧用の共有URLとは別なので、信頼できる人だけに渡してください。</p>
+      <div class="share-row">
+        <input type="text" readonly value="/invite/{{ token }}" data-share-url aria-label="編集用の招待URL">
+        <button type="button" class="button" data-copy-share>コピー</button>
+      </div>
+      <div class="button-group">
+        <form method="post" action="/ledgers/{{ l.id }}/invite" class="inline-form" data-confirm="招待URLを作り直しますか？ 今のURLは使えなくなります。">
+          <button type="submit" class="button button--secondary">URLを作り直す</button>
+        </form>
+        <form method="post" action="/ledgers/{{ l.id }}/invite/stop" class="inline-form" data-confirm="招待URLを止めますか？ すでに参加している人は、そのまま編集できます。">
+          <button type="submit" class="button button--danger">招待を止める</button>
+        </form>
+      </div>
+      {% else %}
+      <form method="post" action="/ledgers/{{ l.id }}/invite" class="inline-form" data-confirm="編集用の招待URLを発行しますか？ アカウントを持っている人がこのURLを開くと、台帳「{{ l.name }}」を編集できるようになります。">
+        <button type="submit" class="button button--secondary">編集用の招待URLを発行</button>
+      </form>
+      {% endif %}
+    </details>
+    {% endif %}
   </div>
   {% endfor %}
 

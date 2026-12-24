@@ -11,6 +11,15 @@ description: Shisha Cellar（自宅シーシャフレーバー管理アプリ）
 - 画像: サーバーのローカルファイルシステムに保存（DB BLOBやクラウドストレージは不使用）。保存先は `UPLOAD_DIR`（本番`/data/uploads`、ローカル`data/uploads`）で、`/uploads/*` として配信する。`static/`配下はCSS/JS専用でDockerイメージに焼き込まれるため、アップロード画像を置くと再デプロイ時に消える。
 - デプロイ: Fly.io（永続ボリューム`shisha_data`を`/data`にマウントし、SQLiteファイルと画像を保持）/ GitHub Actionsでbuild・test・lintとデプロイ。本番: https://shisha-cellar.fly.dev/
 
+## 閲覧・編集の権限（最優先。下の古い記述と食い違うときはこちらが正しい）
+- 画面を開いている人と台帳は、`src/access.rs`の`Viewer`（extractor）で扱う。通常の画面（`/brands`など）はログイン必須で編集可、共有画面（`/u/{token}/brands`など、`src/routes/shared.rs`）はログイン不要で閲覧専用。同じハンドラとテンプレートを両方で使う。
+- 詳細・更新のハンドラは、必ず`viewer.enter_item(...)`で権限を確認する。`owner_user_id`との比較、`ensure_owner`、`?user_id=`は廃止した。
+- テンプレートでは`viewer.can_edit()`で操作を出し分け、リンクは`viewer.url(...)`、画像は`{{ viewer.base() }}/uploads/...`にする。直に`/brands`と書くと、共有画面から外に出てしまう。
+- 台帳は招待URL（`ledgers.invite_token`）で参加した`ledger_members`も編集できる。改名・削除・招待は持ち主だけ。登録する行の`owner_user_id`は、操作した人ではなく台帳の持ち主にする。
+- 共有画面では、非公開のミックスを件数も含めて出さない。メモとコメントは`viewer.logged_in()`のときだけ見せ、メモの検索も同じ条件にする。
+- DBエラーは`?`で`AppError`（`src/error.rs`）に渡す。`let _ =`や`unwrap_or_default()`で隠さない。
+- 統計は`src/routes/stats.rs`（`/stats`）。グラフはHTMLとCSSだけで描く。
+
 ## データ所有モデル（重要・一般的なアプリと異なる前提）
 - ブランド・フレーバーの「マスタ情報（名前・画像等）」を含めて**全データをユーザーごとに完全に独立管理**する。
 - 共有カタログは存在しない。各ユーザーが自分のブランド/フレーバー/残量/評価/メモ/ミックスを持つ。

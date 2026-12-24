@@ -2,6 +2,7 @@ mod access;
 mod auth;
 mod brand_templates;
 pub mod db;
+mod error;
 mod google;
 mod image_upload;
 mod ledger;
@@ -32,6 +33,11 @@ async fn main() {
 
     let upload_dir = std::env::var("UPLOAD_DIR").unwrap_or_else(|_| "data/uploads".to_string());
     std::fs::create_dir_all(&upload_dir).expect("failed to create upload dir");
+
+    tokio::spawn(image_upload::cleanup_daily(
+        pool.clone(),
+        upload_dir.clone(),
+    ));
 
     let cookie_secure = std::env::var("COOKIE_SECURE")
         .map(|v| v == "true")
@@ -65,8 +71,9 @@ async fn build_app(
 
     let state = state::AppState {
         db: pool.clone(),
-        upload_dir: upload_dir.clone(),
+        upload_dir,
         login_limiter: Default::default(),
+        register_limiter: Default::default(),
         google,
     };
 
@@ -104,8 +111,10 @@ async fn build_app(
         .merge(routes::inventory::router())
         .merge(routes::ledgers::router())
         .merge(routes::taste_categories::router())
+        .merge(routes::stats::router())
+        .merge(routes::uploads::router())
+        .merge(routes::shared::router())
         .nest("/static", static_files)
-        .nest_service("/uploads", ServeDir::new(upload_dir))
         // 画像は5MBまで許可する（axumの既定は2MB）。フォームの他項目の分だけ余裕を持たせる。
         .layer(DefaultBodyLimit::max(6 * 1024 * 1024))
         .with_state(state)

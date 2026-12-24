@@ -89,7 +89,6 @@ pub fn remaining_band(percent: f64) -> &'static str {
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Brand {
     pub id: i64,
-    pub owner_user_id: i64,
     pub name: String,
     pub logo_image_path: Option<String>,
     pub region: Option<String>,

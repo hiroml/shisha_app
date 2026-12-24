@@ -1,4 +1,6 @@
-use super::auth::{start_session, LoginTemplate};
+use super::auth::{
+    after_login, allow_registration, start_session, LoginTemplate, REGISTER_BLOCKED,
+};
 use crate::auth::CurrentUser;
 use crate::state::AppState;
 use askama::Template;
@@ -143,7 +145,7 @@ async fn callback(
     match existing {
         Ok(Some((user_id,))) => {
             if start_session(&session, user_id).await {
-                Redirect::to("/").into_response()
+                after_login(&session).await.into_response()
             } else {
                 login_error("内部エラーが発生しました。")
             }
@@ -195,6 +197,7 @@ struct RegisterForm {
 async fn register(
     State(state): State<AppState>,
     session: Session,
+    headers: axum::http::HeaderMap,
     Form(form): Form<RegisterForm>,
 ) -> Response {
     let Some(pending) = pending(&session).await else {
@@ -207,6 +210,9 @@ async fn register(
             display_name: String::new(),
         }
         .into_response();
+    }
+    if !allow_registration(&state, &headers) {
+        return login_error(REGISTER_BLOCKED);
     }
     // ユーザー名はパスワードログイン専用なので、重複しない値を自動で入れておく。
     let result = sqlx::query(
@@ -225,10 +231,15 @@ async fn register(
         }
     };
     let _ = session.remove::<Pending>(SESSION_PENDING_KEY).await;
-    let _ = crate::db::bootstrap_admin(&state.db).await;
-    crate::ledger::ensure_default_ledger(&state, user_id).await;
+    let prepared = async {
+        crate::db::bootstrap_admin(&state.db).await?;
+        crate::ledger::ensure_default_ledger(&state, user_id).await
+    };
+    if let Err(e) = prepared.await {
+        return crate::error::AppError::from(e).into_response();
+    }
     if start_session(&session, user_id).await {
-        Redirect::to("/").into_response()
+        after_login(&session).await.into_response()
     } else {
         login_error("内部エラーが発生しました。")
     }
