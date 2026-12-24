@@ -129,7 +129,7 @@ pub const BRAND_TEMPLATES: [BrandTemplate; 33] = [
         name: "starline",
         reading: "スターライン",
         region: "ロシア",
-        kind: FlavorKind::NonNicotine,
+        kind: FlavorKind::Blonde,
         description: "DARKSIDE系列の、軽い吸い心地を狙ったロシアのブランドで、Daily Hookahを前身とする。販売店ではバージニア葉を使ったタバコ製品として紹介されている。ニコチンの有無は、パッケージの表記を確認してください。\n強さは5段階で2程度と、DARKSIDE本体よりかなり軽い。フルーツ系の甘い味が中心で、クリームやケーキのようなデザート系も多い。ブルーベリーマフィン、マンゴータンゴ、グレープミントなどが知られている。\n細かめのカットでほどよく湿っているため、準備がしやすく、煙もよく出る。素焼きのボウルでもファンネルボウルでも使いやすい。25gの小さなパックもあるので、いろいろな味を少しずつ試したいときや、強いタバコが苦手な人にも向いている。",
     },
     BrandTemplate {

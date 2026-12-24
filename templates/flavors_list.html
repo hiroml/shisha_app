@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% block title %}フレーバー一覧{% endblock %}
-{% block nav %}{% include "_nav.html" %}{% endblock %}
+{% block nav %}{% include "_viewer_nav.html" %}{% endblock %}
 {% block content %}
 <section>
   <div class="page-header">
-    {% if let Some(owner) = owner_display_name %}
+    {% if let Some(owner) = viewer.owner_name() %}
     <h2>{{ owner }} さんのフレーバー一覧</h2>
     {% else %}
     <h2>フレーバー一覧</h2>
@@ -12,11 +12,12 @@
     {% endif %}
   </div>
   {% include "_ledger_switcher.html" %}
-  <form class="filter-bar" method="get" action="/flavors">
-    {% if owner_display_name.is_some() %}
-    <input type="hidden" name="user_id" value="{{ target_user_id }}">
-    <input type="hidden" name="ledger_id" value="{{ target_ledger_id }}">
+  <form class="filter-bar" method="get" action="{{ viewer.base() }}/flavors">
+    {% if viewer.is_shared() %}
+    <input type="hidden" name="ledger_id" value="{{ viewer.ledger.id }}">
     {% endif %}
+    <input type="hidden" name="sort" value="{{ sort }}">
+    <input type="hidden" name="dir" value="{% if descending %}desc{% else %}asc{% endif %}">
     <label>
       フリーワード
       <input type="text" name="q" value="{{ q }}" placeholder="フレーバー名・ブランド名・メモ">
@@ -50,18 +51,27 @@
     </label>
     <button class="button" type="submit">検索</button>
   </form>
-  <p class="result-count" role="status">該当するフレーバー: {{ flavors.len() }}件</p>
+  <div class="list-toolbar">
+    <p class="result-count" role="status">該当するフレーバー: {{ flavors.len() }}件</p>
+    <nav class="sort-bar" aria-label="並び替え">
+      <span class="sort-bar-label">並び替え</span>
+      {% for link in sort_links %}
+      <a class="sort-option {% if link.active %}active{% endif %}" href="{{ link.href }}" {% if link.active %}aria-current="true" title="もう一度押すと逆順になります"{% endif %}>{{ link.label }}{% if link.active %}<svg class="sort-arrow" viewBox="0 0 24 24" role="img" aria-label="{% if descending %}降順{% else %}昇順{% endif %}">{% if descending %}<path d="M12 5v14M6 13l6 6 6-6"/>{% else %}<path d="M12 19V5M6 11l6-6 6 6"/>{% endif %}</svg>{% endif %}</a>
+      {% endfor %}
+    </nav>
+  </div>
   <div class="card-grid">
     {% for flavor in flavors %}
-    <a class="card" href="/flavors/{{ flavor.id }}">
+    <a class="card" href="{{ viewer.base() }}/flavors/{{ flavor.id }}">
       {% if let Some(path) = flavor.box_image_path %}
-      <img class="card-image" src="/uploads/{{ path }}" alt="{{ flavor.name }}">
+      <img class="card-image" src="{{ viewer.base() }}/uploads/{{ path }}" alt="{{ flavor.name }}">
       {% else %}
       <div class="card-image card-image--placeholder">{{ flavor.name }}</div>
       {% endif %}
       <div class="card-body">
         <div>{{ flavor.name }}</div>
         <div class="card-meta">{{ flavor.brand_name }} / {{ flavor.kind_label() }}</div>
+        {% if let Some(names) = flavor.taste_names %}<div class="card-meta">{{ names }}</div>{% endif %}
         <div class="battery battery--{{ flavor.remaining_band() }}">
           <div class="battery-fill" style="width: {{ flavor.remaining_percent_rounded() }}%"></div>
         </div>

@@ -1,0 +1,24 @@
+{% if viewer.is_shared() %}
+<button type="button" class="nav-toggle" aria-label="メニューを開く" aria-expanded="false" aria-controls="app-nav">☰</button>
+<div class="nav-backdrop"></div>
+<nav class="app-nav" id="app-nav">
+  <a href="{{ viewer.url("") }}" data-exact><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-6h4v6"/></svg>トップ</a>
+  <a href="{{ viewer.url("/brands") }}"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.6 3H4a1 1 0 0 0-1 1v8.6a2 2 0 0 0 .6 1.4l6.9 6.9a2 2 0 0 0 2.8 0l7.6-7.6a2 2 0 0 0 0-2.8L14 3.6A2 2 0 0 0 12.6 3z"/><circle cx="8" cy="8" r="1.2"/></svg>ブランド</a>
+  <a href="{{ viewer.url("/flavors") }}"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19C4 10 9 4 20 4c0 11-6 16-15 15z"/><path d="M4 21c2-5 5-8 10-11"/></svg>フレーバー</a>
+  <a href="{{ viewer.url("/mixes") }}"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="12" r="6"/><circle cx="15" cy="12" r="6"/></svg>ミックス</a>
+  <a href="{{ viewer.url("/inventory") }}"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5l9 4.5 9-4.5M12 12v9"/></svg>在庫</a>
+  <a href="{{ viewer.url("/taste-categories") }}"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c4 4.5 6 7.500 6 11a6 6 0 0 1-12 0c0-3.500 2-6.500 6-11z"/><path d="M9.500 14.500A2.500 2.500 0 0 0 12 17"/></svg>味の系統</a>
+  <a href="{{ viewer.url("/stats") }}"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M7 20v-7M12 20V5M17 20v-10"/></svg>統計</a>
+  {% if viewer.logged_in() %}
+  <a href="/">自分の台帳に戻る</a>
+  {% else %}
+  <a href="/login">ログイン</a>
+  {% endif %}
+</nav>
+{% else if let Some(user) = viewer.user %}
+{% let display_name = user.display_name.as_str() %}
+{% let current_user_id = user.id %}
+{% let current_user_avatar = user.avatar_image_path.as_ref() %}
+{% let current_user_is_admin = user.is_admin %}
+{% include "_nav.html" %}
+{% endif %}

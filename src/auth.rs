@@ -9,6 +9,8 @@ use std::convert::Infallible;
 use tower_sessions::Session;
 
 pub const SESSION_USER_ID_KEY: &str = "user_id";
+/// ログイン後に開く画面。このアプリが決めたパスだけを入れる。
+pub const SESSION_AFTER_LOGIN_KEY: &str = "after_login";
 
 pub fn hash_password(password: &str) -> Result<String, argon2::password_hash::Error> {
     let salt = SaltString::generate(&mut OsRng);

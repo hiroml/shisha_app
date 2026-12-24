@@ -6,124 +6,113 @@ pub const SESSION_LEDGER_KEY: &str = "active_ledger_id";
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Ledger {
     pub id: i64,
-    #[allow(dead_code)]
     pub owner_user_id: i64,
-    pub name: String,
 }
 
+#[derive(sqlx::FromRow)]
 pub struct LedgerOption {
     pub id: i64,
     pub name: String,
     pub active: bool,
-}
-
-/// 指定ユーザーの台帳一覧（作成順）。1件も無い場合は自動で作成してから返す。
-pub async fn list_ledgers(state: &AppState, user_id: i64) -> Vec<Ledger> {
-    let ledgers = sqlx::query_as::<_, Ledger>(
-        "SELECT id, owner_user_id, name FROM ledgers WHERE owner_user_id = ? ORDER BY id",
-    )
-    .bind(user_id)
-    .fetch_all(&state.db)
-    .await
-    .unwrap_or_default();
-
-    if !ledgers.is_empty() {
-        return ledgers;
-    }
-
-    ensure_default_ledger(state, user_id).await;
-    sqlx::query_as::<_, Ledger>(
-        "SELECT id, owner_user_id, name FROM ledgers WHERE owner_user_id = ? ORDER BY id",
-    )
-    .bind(user_id)
-    .fetch_all(&state.db)
-    .await
-    .unwrap_or_default()
+    /// 編集メンバーとして参加している台帳なら、持ち主の表示名。
+    pub owner_name: Option<String>,
 }
 
 /// 指定ユーザーの最初の台帳IDを返す。1件も無ければ作成する。
-pub async fn ensure_default_ledger(state: &AppState, user_id: i64) -> i64 {
-    if let Some((id,)) = sqlx::query_as::<_, (i64,)>(
-        "SELECT id FROM ledgers WHERE owner_user_id = ? ORDER BY id LIMIT 1",
+pub async fn ensure_default_ledger(state: &AppState, user_id: i64) -> Result<i64, sqlx::Error> {
+    let first: Option<(i64,)> =
+        sqlx::query_as("SELECT id FROM ledgers WHERE owner_user_id = ? ORDER BY id LIMIT 1")
+            .bind(user_id)
+            .fetch_optional(&state.db)
+            .await?;
+    match first {
+        Some((id,)) => Ok(id),
+        None => create(state, user_id, "マイコレクション").await,
+    }
+}
+
+/// 台帳を、既定の味の系統つきで作成する。
+pub async fn create(state: &AppState, user_id: i64, name: &str) -> Result<i64, sqlx::Error> {
+    let mut tx = state.db.begin().await?;
+    let id = sqlx::query("INSERT INTO ledgers (owner_user_id, name) VALUES (?, ?)")
+        .bind(user_id)
+        .bind(name)
+        .execute(&mut *tx)
+        .await?
+        .last_insert_rowid();
+    crate::taste_category::seed_defaults(&mut tx, id).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// `user_id`が編集できる台帳（自分のもの、または編集メンバーになっているもの）なら返す。
+pub async fn find_editable(
+    state: &AppState,
+    user_id: i64,
+    ledger_id: i64,
+) -> Result<Option<Ledger>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT id, owner_user_id FROM ledgers l
+         WHERE id = ?1 AND (owner_user_id = ?2 OR EXISTS (
+           SELECT 1 FROM ledger_members m WHERE m.ledger_id = l.id AND m.user_id = ?2))",
     )
+    .bind(ledger_id)
     .bind(user_id)
     .fetch_optional(&state.db)
     .await
-    .ok()
-    .flatten()
-    {
-        return id;
-    }
-    let new_id =
-        sqlx::query("INSERT INTO ledgers (owner_user_id, name) VALUES (?, 'マイコレクション')")
-            .bind(user_id)
-            .execute(&state.db)
-            .await
-            .map(|res| res.last_insert_rowid())
-            .unwrap_or(0);
-    if new_id > 0 {
-        crate::taste_category::seed_defaults(state, new_id).await;
-    }
-    new_id
 }
 
-/// セッションに保存された自分の「現在の台帳」ID。無効/未選択なら最初の台帳にフォールバックする。
-pub async fn active_ledger_id(session: &Session, state: &AppState, user_id: i64) -> i64 {
-    if let Ok(Some(id)) = session.get::<i64>(SESSION_LEDGER_KEY).await {
-        let valid = sqlx::query_as::<_, (i64,)>(
-            "SELECT id FROM ledgers WHERE id = ? AND owner_user_id = ?",
-        )
-        .bind(id)
-        .bind(user_id)
-        .fetch_optional(&state.db)
-        .await
-        .ok()
-        .flatten();
-        if let Some((id,)) = valid {
-            return id;
-        }
-    }
-    ensure_default_ledger(state, user_id).await
+/// 指定ユーザーが持つ台帳。`ledger_id`が未指定・無効なら最初の台帳。
+pub async fn find_owned_or_first(
+    state: &AppState,
+    owner_id: i64,
+    ledger_id: Option<i64>,
+) -> Result<Ledger, sqlx::Error> {
+    let first = ensure_default_ledger(state, owner_id).await?;
+    sqlx::query_as(
+        "SELECT id, owner_user_id FROM ledgers
+         WHERE owner_user_id = ?1 AND id IN (?2, ?3) ORDER BY id = ?2 DESC LIMIT 1",
+    )
+    .bind(owner_id)
+    .bind(ledger_id)
+    .bind(first)
+    .fetch_one(&state.db)
+    .await
 }
 
-/// 一覧・作成系ハンドラが参照すべき対象台帳IDを決定する。
-/// 自分のデータなら常にセッションの現在台帳、他ユーザー閲覧ならクエリの`ledger_id`
-/// （無効/未指定ならそのユーザーの最初の台帳）を使う。
-pub async fn resolve_target_ledger_id(
+/// セッションに保存された「現在の台帳」。無効・未選択なら自分の最初の台帳。
+/// 編集メンバーから外された場合も、ここで自分の台帳に戻る。
+pub async fn active_ledger(
     session: &Session,
     state: &AppState,
-    target_user_id: i64,
-    is_own: bool,
-    requested_ledger_id: Option<i64>,
-) -> i64 {
-    if is_own {
-        return active_ledger_id(session, state, target_user_id).await;
-    }
-    if let Some(id) = requested_ledger_id {
-        let valid = sqlx::query_as::<_, (i64,)>(
-            "SELECT id FROM ledgers WHERE id = ? AND owner_user_id = ?",
-        )
-        .bind(id)
-        .bind(target_user_id)
-        .fetch_optional(&state.db)
-        .await
-        .ok()
-        .flatten();
-        if let Some((id,)) = valid {
-            return id;
+    user_id: i64,
+) -> Result<Ledger, sqlx::Error> {
+    if let Ok(Some(id)) = session.get::<i64>(SESSION_LEDGER_KEY).await {
+        if let Some(ledger) = find_editable(state, user_id, id).await? {
+            return Ok(ledger);
         }
     }
-    ensure_default_ledger(state, target_user_id).await
+    find_owned_or_first(state, user_id, None).await
 }
 
-pub async fn ledger_options(state: &AppState, user_id: i64, active_id: i64) -> Vec<LedgerOption> {
-    list_ledgers(state, user_id)
-        .await
-        .into_iter()
-        .map(|l| LedgerOption {
-            active: l.id == active_id,
-            id: l.id,
-            name: l.name,
-        })
-        .collect()
+/// 切り替え用の一覧。`with_joined`なら、編集メンバーになっている台帳も後ろに付ける。
+pub async fn ledger_options(
+    state: &AppState,
+    user_id: i64,
+    active_id: i64,
+    with_joined: bool,
+) -> Result<Vec<LedgerOption>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT l.id, l.name, l.id = ?2 AS active,
+                CASE WHEN l.owner_user_id <> ?1 THEN u.display_name END AS owner_name
+         FROM ledgers l JOIN users u ON u.id = l.owner_user_id
+         WHERE l.owner_user_id = ?1 OR (?3 AND EXISTS (
+           SELECT 1 FROM ledger_members m WHERE m.ledger_id = l.id AND m.user_id = ?1))
+         ORDER BY l.owner_user_id <> ?1, l.id",
+    )
+    .bind(user_id)
+    .bind(active_id)
+    .bind(with_joined)
+    .fetch_all(&state.db)
+    .await
 }

@@ -118,6 +118,15 @@ impl App {
         assert_eq!(page.location, "/mixes/1", "{}", page.body);
     }
 
+    async fn count(&self, table: &'static str) -> i64 {
+        let sql = format!("SELECT COUNT(*) FROM {table}");
+        sqlx::query_as::<_, (i64,)>(sqlx::AssertSqlSafe(sql))
+            .fetch_one(&self.db)
+            .await
+            .unwrap()
+            .0
+    }
+
     async fn stock(&self) -> Vec<f64> {
         sqlx::query_as::<_, (f64,)>("SELECT remaining_percent FROM flavors ORDER BY id")
             .fetch_all(&self.db)
@@ -153,95 +162,452 @@ async fn other_users_data_requires_a_live_share_url() {
     let owner = app.register("owner").await;
     let guest = app.register("guest").await;
     app.seed_mix(&owner).await;
+    sqlx::query("UPDATE flavors SET notes = 'himitsu'")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    app.post(
+        &owner,
+        "/mixes/1/comments",
+        "body=naisho&visible_to_others=1",
+    )
+    .await;
 
-    let private = [
-        "/users/1",
-        "/brands?user_id=1",
-        "/flavors?user_id=1",
-        "/mixes?user_id=1",
-        "/inventory?user_id=1",
-        "/brands/1",
-        "/flavors/1",
-        "/mixes/1",
-    ];
-    for uri in private {
-        assert_eq!(
-            app.get(&guest, uri).await.status,
-            StatusCode::SEE_OTHER,
-            "{uri}"
-        );
+    for uri in ["/users/1", "/brands/1", "/flavors/1", "/mixes/1"] {
+        let page = app.get(&guest, uri).await;
+        assert_eq!(page.status, StatusCode::SEE_OTHER, "{uri}");
         assert_eq!(app.get(&owner, uri).await.status, StatusCode::OK, "{uri}");
     }
     app.post(&guest, "/flavors/1/rating", "rating=1").await;
     app.post(&guest, "/mixes/1/comments", "body=hi").await;
-    let written: (i64,) = sqlx::query_as(
-        "SELECT (SELECT COUNT(*) FROM flavor_ratings) + (SELECT COUNT(*) FROM mix_comments)",
-    )
-    .fetch_one(&app.db)
-    .await
-    .unwrap();
-    assert_eq!(written.0, 0);
+    assert_eq!(app.count("flavor_ratings").await, 0);
+    assert_eq!(app.count("mix_comments").await, 1);
 
     app.post(&owner, "/profile/share", "").await;
     let url = format!("/u/{}", app.share_token().await);
-    let anonymous = app.get("", &url).await;
-    assert_eq!(anonymous.status, StatusCode::OK);
-    assert!(anonymous.body.contains("Mint"));
-    // 未ログインの人は共有ページだけで、詳細には進めない。
-    assert_eq!(app.get("", "/flavors/1").await.location, "/login");
-
-    // URLを開くまでは、発行済みでも見られない。
-    assert_eq!(
-        app.get(&guest, "/flavors/1").await.status,
-        StatusCode::SEE_OTHER
-    );
-    app.get(&guest, &url).await;
-    for uri in private {
-        assert_eq!(app.get(&guest, uri).await.status, StatusCode::OK, "{uri}");
+    // 持ち主と同じ画面を、ログインしていなくても見られる。操作のボタンは出ない。
+    for (path, expected) in [
+        ("", "Mint"),
+        ("/brands", "<div>B</div>"),
+        ("/brands/1", "Mint"),
+        ("/flavors?kind=dark", "該当するフレーバー: 2件"),
+        ("/flavors/1", "ダーク"),
+        ("/mixes", "Night"),
+        ("/mixes/1", "配合"),
+        ("/inventory?sort=remaining", "Grape"),
+        ("/taste-categories", "柑橘"),
+        ("/stats", "味の系統"),
+    ] {
+        let page = app.get("", &format!("{url}{path}")).await;
+        assert_eq!(page.status, StatusCode::OK, "{path}");
+        assert!(page.body.contains(expected), "{path}");
+        assert!(!page.body.contains("<form method=\"post\""), "{path}");
+        for secret in ["himitsu", "naisho"] {
+            assert!(!page.body.contains(secret), "{path}");
+        }
+        // 共有画面の外（ログインが必要な画面）へのリンクを混ぜない。
+        for link in ["/brands", "/flavors", "/mixes", "/inventory", "/uploads"] {
+            assert!(!page.body.contains(&format!("\"{link}")), "{path} {link}");
+        }
     }
+    // メモの中身を検索で探ることもできない。
+    let search = |cookie: String| {
+        let uri = format!("{url}/flavors?q=himitsu");
+        let app = &app;
+        async move { app.get(&cookie, &uri).await.body }
+    };
+    assert!(search(String::new()).await.contains("フレーバー: 0件"));
+    assert!(search(guest.clone()).await.contains("フレーバー: 2件"));
+
+    // ログイン中なら、評価とコメントもできて、共有画面に戻る。
+    let page = app
+        .post(&guest, &format!("{url}/flavors/1/rating"), "rating=4")
+        .await;
+    assert_eq!(page.location, format!("{url}/flavors/1?tab=rating"));
+    let page = app
+        .post(&guest, &format!("{url}/mixes/1/comments"), "body=hi")
+        .await;
+    assert_eq!(page.location, format!("{url}/mixes/1"));
+    let page = app
+        .post(&guest, &format!("{url}/mixes/1/comments/2/delete"), "")
+        .await;
+    assert_eq!(page.location, format!("{url}/mixes/1"));
+    assert_eq!(app.count("flavor_ratings").await, 1);
+    assert_eq!(app.count("mix_comments").await, 1);
+    let page = app
+        .post("", &format!("{url}/flavors/1/rating"), "rating=1")
+        .await;
+    assert_eq!(page.location, "/login");
+
     // 閲覧できても書き換えはできない。
-    app.post(&guest, "/mixes/1/delete", "").await;
-    app.post(&guest, "/mixes/1/consume", "").await;
+    for path in ["/mixes/1/delete", "/mixes/1/consume", "/flavors/1/delete"] {
+        app.post(&guest, path, "").await;
+        let shared = app.post(&owner, &format!("{url}{path}"), "").await;
+        assert_eq!(shared.status, StatusCode::NOT_FOUND, "{path}");
+    }
     assert_eq!(app.stock().await, [100.0, 100.0]);
-    assert_eq!(app.get(&owner, "/mixes/1").await.status, StatusCode::OK);
+    assert_eq!(app.count("mixes").await, 1);
 
     app.post(&owner, "/profile/share", "").await;
-    assert_eq!(app.get("", &url).await.status, StatusCode::NOT_FOUND);
-    assert_eq!(
-        app.get(&guest, "/flavors/1").await.status,
-        StatusCode::SEE_OTHER
-    );
-
+    for path in ["", "/flavors/1", "/stats"] {
+        let page = app.get("", &format!("{url}{path}")).await;
+        assert_eq!(page.status, StatusCode::NOT_FOUND, "{path}");
+    }
     let url = format!("/u/{}", app.share_token().await);
-    app.get(&guest, &url).await;
+    assert_eq!(app.get("", &url).await.status, StatusCode::OK);
     app.post(&owner, "/profile/share/stop", "").await;
     assert_eq!(app.get("", &url).await.status, StatusCode::NOT_FOUND);
-    assert_eq!(
-        app.get(&guest, "/flavors/1").await.status,
-        StatusCode::SEE_OTHER
-    );
+}
+
+#[tokio::test]
+async fn share_url_only_opens_its_owners_items() {
+    let app = App::new().await;
+    let owner = app.register("owner").await;
+    let other = app.register("other").await;
+    app.seed_mix(&owner).await;
+    app.post(&other, "/profile/share", "").await;
+    let (token,): (String,) = sqlx::query_as("SELECT share_token FROM users WHERE id = 2")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    for path in ["/brands/1", "/flavors/1", "/mixes/1"] {
+        let page = app.get("", &format!("/u/{token}{path}")).await;
+        assert_eq!(page.status, StatusCode::SEE_OTHER, "{path}");
+    }
+    // 他人の台帳IDを指定しても、持ち主の台帳が開く。
+    let page = app
+        .get("", &format!("/u/{token}/flavors?ledger_id=1"))
+        .await;
+    assert!(page.body.contains("該当するフレーバー: 0件"));
 }
 
 #[tokio::test]
 async fn private_mix_is_hidden_from_share_url_visitors() {
     let app = App::new().await;
     let owner = app.register("owner").await;
-    let guest = app.register("guest").await;
     app.seed_mix(&owner).await;
     app.post(&owner, "/profile/share", "").await;
     let url = format!("/u/{}", app.share_token().await);
-    assert!(app.get(&guest, &url).await.body.contains("Night"));
+    assert!(app.get("", &url).await.body.contains("Night"));
 
     app.post(&owner, "/mixes/1/visibility", "is_public=").await;
-    assert!(!app.get("", &url).await.body.contains("Night"));
-    assert_eq!(
-        app.get(&guest, "/mixes/1").await.status,
-        StatusCode::SEE_OTHER
-    );
-    assert!(!app.get(&guest, "/flavors/1").await.body.contains("Night"));
+    for path in ["", "/mixes", "/flavors/1", "/stats"] {
+        let page = app.get("", &format!("{url}{path}")).await.body;
+        assert!(!page.contains("Night"), "{path}");
+    }
+    let page = app.get("", &format!("{url}/mixes/1")).await;
+    assert_eq!(page.status, StatusCode::SEE_OTHER);
 
     app.post(&owner, "/mixes/1/visibility", "is_public=1").await;
-    assert_eq!(app.get(&guest, "/mixes/1").await.status, StatusCode::OK);
+    let page = app.get("", &format!("{url}/mixes/1")).await;
+    assert_eq!(page.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn invited_members_can_edit_until_removed() {
+    let app = App::new().await;
+    let owner = app.register("owner").await;
+    let guest = app.register("guest").await;
+    app.seed_mix(&owner).await;
+    sqlx::query("INSERT INTO ledgers (id, owner_user_id, name) VALUES (9, 1, 'Secret')")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO brands (id, owner_user_id, ledger_id, name) VALUES (9, 1, 9, 'Hidden')",
+    )
+    .execute(&app.db)
+    .await
+    .unwrap();
+
+    // 持ち主以外は発行できない。
+    app.post(&guest, "/ledgers/1/invite", "").await;
+    let token = || async {
+        sqlx::query_as::<_, (Option<String>,)>("SELECT invite_token FROM ledgers WHERE id = 1")
+            .fetch_one(&app.db)
+            .await
+            .unwrap()
+            .0
+    };
+    assert_eq!(token().await, None);
+    app.post(&owner, "/ledgers/1/invite", "").await;
+    let invite = format!("/invite/{}", token().await.unwrap());
+
+    // 開いただけでは参加しない。
+    let page = app.get(&guest, &invite).await.body;
+    assert!(page.contains("マイコレクション") && page.contains("owner"));
+    assert_eq!(app.get(&guest, "/brands/1").await.location, "/brands");
+    assert_eq!(app.post(&guest, &invite, "").await.location, "/");
+
+    // 参加すると、持ち主と同じように編集できる。登録したものは持ち主の台帳に入る。
+    assert!(app.get(&guest, "/flavors").await.body.contains("Mint"));
+    let fields = [
+        ("name", "Lemon"),
+        ("new_brand_name", "B"),
+        ("flavor_kind", "blonde"),
+    ];
+    let page = app.post_multipart(&guest, "/flavors", &fields).await;
+    assert_eq!(page.location, "/flavors/3", "{}", page.body);
+    app.post(&guest, "/flavors/1/remaining", "percent=40").await;
+    assert_eq!(app.stock().await, [40.0, 100.0, 100.0]);
+    let (owner_id, ledger_id): (i64, i64) =
+        sqlx::query_as("SELECT owner_user_id, ledger_id FROM flavors WHERE id = 3")
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+    assert_eq!((owner_id, ledger_id), (1, 1));
+
+    // 招待されていない台帳や、台帳そのものの管理はできない。
+    assert_eq!(app.get(&guest, "/brands/9").await.location, "/brands");
+    let fields = [("name", "X"), ("brand_id", "9"), ("flavor_kind", "dark")];
+    let page = app.post_multipart(&guest, "/flavors", &fields).await;
+    assert!(page.body.contains("選択したブランドが見つかりません"));
+    app.post(&guest, "/ledgers/1/rename", "name=Mine").await;
+    app.post(&guest, "/ledgers/1/delete", "").await;
+    app.post(&guest, "/ledgers/1/invite", "").await;
+    assert_eq!(format!("/invite/{}", token().await.unwrap()), invite);
+    let page = app.get(&guest, "/ledgers").await.body;
+    assert!(page.contains("owner さんの台帳") && !page.contains(&invite));
+    assert_eq!(app.count("ledgers").await, 3);
+
+    // 招待を止めても参加済みの人は残り、外すと自分の台帳に戻る。
+    app.post(&owner, "/ledgers/1/invite/stop", "").await;
+    assert_eq!(app.get(&guest, &invite).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(app.get(&guest, "/brands/1").await.status, StatusCode::OK);
+    app.post(&guest, "/ledgers/1/members/2/remove", "").await;
+    assert_eq!(app.count("ledger_members").await, 1);
+    app.post(&owner, "/ledgers/1/members/2/remove", "").await;
+    assert_eq!(app.get(&guest, "/brands/1").await.location, "/brands");
+    assert!(!app.get(&guest, "/flavors").await.body.contains("Mint"));
+    app.post(&guest, "/flavors/1/remaining", "percent=0").await;
+    assert_eq!(app.stock().await[0], 40.0);
+}
+
+#[tokio::test]
+async fn invite_continues_after_registration() {
+    let app = App::new().await;
+    let owner = app.register("owner").await;
+    app.post(&owner, "/ledgers/1/invite", "").await;
+    let (token,): (String,) = sqlx::query_as("SELECT invite_token FROM ledgers WHERE id = 1")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    let invite = format!("/invite/{token}");
+    let page = app.get("", &invite).await;
+    assert_eq!(page.location, "/login");
+    let form = "username=new&display_name=new&password=password1&password_confirm=password1";
+    let page = app.post(&page.cookie.unwrap(), "/register", form).await;
+    assert_eq!(page.location, invite);
+    let guest = page.cookie.unwrap();
+    app.post(&guest, &invite, "").await;
+    assert_eq!(app.count("ledger_members").await, 1);
+    app.post(&guest, "/ledgers/1/leave", "").await;
+    assert_eq!(app.count("ledger_members").await, 0);
+}
+
+#[tokio::test]
+async fn uploaded_images_follow_the_viewing_permission() {
+    let app = App::new().await;
+    let owner = app.register("owner").await;
+    let guest = app.register("guest").await;
+    app.post(&owner, "/brands/from-template", "slug=azure")
+        .await;
+    let (logo,): (String,) = sqlx::query_as("SELECT logo_image_path FROM brands WHERE id = 1")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    let uri = format!("/uploads/{logo}");
+    assert_eq!(app.get(&owner, &uri).await.status, StatusCode::OK);
+    assert_eq!(app.get(&guest, &uri).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(app.get("", &uri).await.status, StatusCode::NOT_FOUND);
+    let outside = app.get(&owner, "/uploads/..%2F..%2FCargo.toml").await;
+    assert_eq!(outside.status, StatusCode::NOT_FOUND);
+
+    app.post(&owner, "/profile/share", "").await;
+    let shared = format!("/u/{}{uri}", app.share_token().await);
+    assert_eq!(app.get("", &shared).await.status, StatusCode::OK);
+    app.post(&owner, "/profile/share/stop", "").await;
+    assert_eq!(app.get("", &shared).await.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn only_unused_images_are_removed() {
+    let app = App::new().await;
+    app.register("owner").await;
+    let dir = std::env::temp_dir().join(format!("shisha-cleanup-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(dir.join("flavors")).unwrap();
+    let name = || format!("flavors/{}.jpg", uuid::Uuid::new_v4());
+    let (used, unused, foreign) = (name(), name(), "flavors/memo.jpg".to_string());
+    for file in [&used, &unused, &foreign] {
+        std::fs::write(dir.join(file), "x").unwrap();
+    }
+    sqlx::raw_sql("INSERT INTO brands (id, owner_user_id, ledger_id, name) VALUES (1, 1, 1, 'B')")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO flavors (owner_user_id, ledger_id, brand_id, name, flavor_kind, box_image_path)
+         VALUES (1, 1, 1, 'Mint', 'dark', ?)",
+    )
+    .bind(&used)
+    .execute(&app.db)
+    .await
+    .unwrap();
+
+    let remove = |seconds| {
+        let (db, dir) = (app.db.clone(), dir.to_string_lossy().into_owned());
+        async move {
+            let age = std::time::Duration::from_secs(seconds);
+            crate::image_upload::remove_unused(&db, &dir, age)
+                .await
+                .unwrap()
+        }
+    };
+    // 保存した直後のものは残す。
+    assert_eq!(remove(3600).await, 0);
+    assert_eq!(remove(0).await, 1);
+    assert!(dir.join(&used).is_file() && dir.join(&foreign).is_file());
+    assert!(!dir.join(&unused).exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
+async fn flavor_deletion_is_refused_while_used_in_a_mix() {
+    let app = App::new().await;
+    let owner = app.register("owner").await;
+    app.seed_mix(&owner).await;
+    let (tag,): (i64,) = sqlx::query_as("SELECT MIN(id) FROM taste_categories")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO flavor_taste_categories VALUES (1, ?)")
+        .bind(tag)
+        .execute(&app.db)
+        .await
+        .unwrap();
+
+    let page = app.post(&owner, "/flavors/1/delete", "").await;
+    assert_eq!(page.location, "/flavors/1/edit#delete");
+    let page = app.get(&owner, "/flavors/1/edit").await.body;
+    assert!(page.contains("削除できません") && page.contains("Night"));
+    assert_eq!(app.count("flavor_taste_categories").await, 1);
+
+    app.post(&owner, "/mixes/1/delete", "").await;
+    let page = app.post(&owner, "/flavors/1/delete", "").await;
+    assert_eq!(page.location, "/flavors");
+    assert_eq!(app.count("flavors").await, 1);
+    assert_eq!(app.count("flavor_taste_categories").await, 0);
+}
+
+#[tokio::test]
+async fn failed_edits_are_reported_with_the_input_kept() {
+    let app = App::new().await;
+    let owner = app.register("owner").await;
+    app.seed_mix(&owner).await;
+    app.post(&owner, "/brands/from-template", "slug=azure")
+        .await;
+
+    let fields = [("name", "B"), ("region", "Mars")];
+    let page = app.post_multipart(&owner, "/brands/2/edit", &fields).await;
+    assert!(page.body.contains("既に登録されています") && page.body.contains("value=\"Mars\""));
+    let fields = [("name", "Grape"), ("flavor_kind", "dark")];
+    let page = app.post_multipart(&owner, "/flavors/1/edit", &fields).await;
+    assert!(page.body.contains("同名のフレーバー"));
+    let (name,): (String,) = sqlx::query_as("SELECT name FROM flavors WHERE id = 1")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(name, "Mint");
+    let (first, second): (i64, i64) =
+        sqlx::query_as("SELECT MIN(id), MIN(id) + 1 FROM taste_categories")
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+    let (other,): (String,) = sqlx::query_as("SELECT name FROM taste_categories WHERE id = ?")
+        .bind(second)
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    let uri = format!("/taste-categories/{first}/rename");
+    let form = format!("name={}", urlencoding::encode(&other));
+    let page = app.post(&owner, &uri, &form).await.body;
+    assert!(page.contains("同名の系統"));
+
+    // DBが壊れているときは、成功したように見せない。
+    sqlx::query("ALTER TABLE flavor_ratings RENAME TO broken")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    let page = app.post(&owner, "/flavors/1/rating", "rating=5").await;
+    assert_eq!(page.status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert!(page.body.contains("保存されていません"));
+}
+
+#[tokio::test]
+async fn statistics_count_kinds_and_tastes() {
+    let app = App::new().await;
+    let owner = app.register("owner").await;
+    assert!(app.get(&owner, "/stats").await.body.contains("登録すると"));
+    app.seed_mix(&owner).await;
+    sqlx::raw_sql(
+        "INSERT INTO flavor_taste_categories
+         SELECT 1, id FROM taste_categories WHERE name IN ('柑橘', '清涼感');
+         UPDATE flavors SET remaining_percent = 10 WHERE id = 1;",
+    )
+    .execute(&app.db)
+    .await
+    .unwrap();
+    app.post(&owner, "/mixes/1/consume", "").await;
+    let page = app.get(&owner, "/stats").await.body;
+    for expected in [
+        "ダーク: 2種類（100%）",
+        "ブロンド: 0種類（0%）",
+        "柑橘: 1種類（50%）",
+        "未設定: 1種類（50%）",
+        "B: 2種類（100%）",
+        "これまでの合計 1回",
+        "href=\"/flavors?kind=dark\"",
+    ] {
+        assert!(page.contains(expected), "{expected}");
+    }
+}
+
+#[tokio::test]
+async fn admins_can_be_added_and_the_last_one_is_kept() {
+    let app = App::new().await;
+    let admin = app.register("admin").await;
+    let member = app.register("member").await;
+    let admins = || async {
+        let row: (i64,) = sqlx::query_as("SELECT SUM(is_admin * id) FROM users")
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+        row.0
+    };
+    app.post(&member, "/admin/users/2/grant", "").await;
+    app.post(&member, "/admin/users/1/revoke", "").await;
+    app.post(&admin, "/admin/users/1/revoke", "").await;
+    assert_eq!(admins().await, 1);
+    let page = app.get(&admin, "/users").await.body;
+    assert!(page.contains("最後の管理者") && page.contains("/admin/users/2/grant"));
+
+    app.post(&admin, "/admin/users/2/grant", "").await;
+    assert_eq!(admins().await, 3);
+    app.post(&member, "/admin/users/1/revoke", "").await;
+    assert_eq!(admins().await, 2);
+    assert_eq!(app.get(&admin, "/users").await.location, "/");
+}
+
+#[tokio::test]
+async fn repeated_registrations_are_limited() {
+    let app = App::new().await;
+    for i in 0..5 {
+        app.register(&format!("user{i}")).await;
+    }
+    let form = "username=more&display_name=more&password=password1&password_confirm=password1";
+    let page = app.post("", "/register", form).await;
+    assert_eq!(page.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(app.count("users").await, 5);
 }
 
 #[tokio::test]
@@ -313,7 +679,7 @@ async fn mixes_can_be_edited_and_deleted() {
     assert_eq!(page.location, "/mixes/1", "{}", page.body);
     let page = app.get(&owner, "/mixes/1").await.body;
     assert!(page.contains("Day") && page.contains("Grape") && !page.contains("Mint"));
-    assert!(page.contains("非公開（自分だけに表示されます）"));
+    assert!(page.contains("非公開（この台帳を編集できる人だけに表示されます）"));
 
     // 不正な入力ではフォームが入力値つきで戻り、保存済みの内容は変わらない。
     for bad in ["0", "101", "NaN", "abc"] {
@@ -747,7 +1113,6 @@ async fn brand_deletion_moves_flavors_and_checks_the_owner() {
     };
     // 拒否: 他人のブランド、移動先なし、他人の移動先、自分自身、同名のフレーバーがある移動先
     for (cookie, id, move_to) in [
-        (&other, 3, ""),
         (&owner, 1, ""),
         (&owner, 1, "4"),
         (&owner, 1, "1"),
@@ -756,6 +1121,9 @@ async fn brand_deletion_moves_flavors_and_checks_the_owner() {
         let page = delete(cookie.clone(), id, move_to).await;
         assert!(page.location.contains("delete_error"), "{id} {move_to}");
     }
+    let page = delete(other.clone(), 3, "").await;
+    assert_eq!(page.location, "/brands");
+    assert_eq!(app.count("brands").await, 4);
     let edit = app
         .get(&owner, "/brands/1/edit?delete_error=same_name")
         .await;
@@ -833,4 +1201,43 @@ async fn only_untouched_descriptions_are_refreshed() {
     let (own, refreshed) = after.split_last().unwrap();
     assert_eq!(own.0, "自分で書いた説明");
     assert!(refreshed.iter().all(|(text,)| text == latest));
+}
+
+#[tokio::test]
+async fn flavor_list_can_be_sorted_both_ways() {
+    let app = App::new().await;
+    let owner = app.register("owner").await;
+    app.seed_mix(&owner).await;
+    // Mint・Grapeに加えて、別ブランドで系統なしのAppleを登録する。
+    sqlx::raw_sql(
+        "INSERT INTO brands (id, owner_user_id, ledger_id, name) VALUES (5, 1, 1, 'a-brand');
+         INSERT INTO flavors (id, owner_user_id, ledger_id, brand_id, name, flavor_kind, remaining_percent)
+         VALUES (5, 1, 1, 5, 'apple', 'blonde', 50);
+         UPDATE flavors SET remaining_percent = 10 WHERE name = 'Mint';
+         INSERT INTO flavor_taste_categories
+         SELECT f.id, t.id FROM flavors f, taste_categories t
+         WHERE (f.name = 'Mint' AND t.name = '柑橘') OR (f.name = 'Grape' AND t.name = '清涼感');",
+    )
+    .execute(&app.db)
+    .await
+    .unwrap();
+
+    for (sort, expected) in [
+        ("", ["apple", "Grape", "Mint"]),
+        ("sort=name&dir=desc", ["Mint", "Grape", "apple"]),
+        ("sort=brand&dir=asc", ["apple", "Grape", "Mint"]),
+        ("sort=brand&dir=desc", ["Grape", "Mint", "apple"]),
+        // 系統のないものは、どちらの向きでも最後。
+        ("sort=taste&dir=asc", ["Mint", "Grape", "apple"]),
+        ("sort=taste&dir=desc", ["Grape", "Mint", "apple"]),
+        ("sort=remaining&dir=asc", ["Mint", "apple", "Grape"]),
+        ("sort=1;DROP&dir=x", ["apple", "Grape", "Mint"]),
+    ] {
+        let page = app.get(&owner, &format!("/flavors?{sort}")).await.body;
+        let positions = expected.map(|n| page.find(&format!("<div>{n}</div>")).unwrap());
+        assert!(positions.is_sorted(), "{sort}: {positions:?}");
+    }
+    // 絞り込みを保ったまま並び替える。
+    let page = app.get(&owner, "/flavors?q=a%26b&kind=dark").await.body;
+    assert!(page.contains("q=a%26b") && page.contains("kind=dark"));
 }

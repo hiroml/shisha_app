@@ -1,0 +1,6 @@
+{% for bar in chart %}
+<div class="kind-bar" title="{{ bar.label }}: {{ bar.count }}種類（{{ "{:.0}"|format(bar.share) }}%）">
+  <span>{% if let Some(href) = bar.href %}<a href="{{ href }}">{{ bar.label }}</a>{% else %}{{ bar.label }}{% endif %}</span>
+  <span class="kind-bar-track"><span class="kind-bar-fill" style="width: {{ bar.width }}%"></span><strong>{{ bar.count }}</strong><small>{{ "{:.0}"|format(bar.share) }}%</small></span>
+</div>
+{% endfor %}

@@ -1,10 +1,10 @@
 use crate::auth::CurrentUser;
+use crate::error::AppError;
 use crate::state::AppState;
 use askama::Template;
 use askama_web::WebTemplate;
 use axum::extract::{Path, State};
-use axum::response::IntoResponse;
-use axum::response::Redirect;
+use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Form, Router};
 use serde::Deserialize;
@@ -15,6 +15,8 @@ pub fn router() -> Router<AppState> {
         .route("/admin/changelog", post(create_changelog))
         .route("/admin/changelog/{id}/delete", post(delete_changelog))
         .route("/admin/requests/{id}/toggle", post(toggle_request))
+        .route("/admin/users/{id}/grant", post(grant_admin))
+        .route("/admin/users/{id}/revoke", post(revoke_admin))
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -48,45 +50,42 @@ struct AdminDashboardTemplate {
     requests: Vec<RequestRow>,
 }
 
-async fn dashboard(current_user: CurrentUser, State(state): State<AppState>) -> impl IntoResponse {
+async fn dashboard(
+    current_user: CurrentUser,
+    State(state): State<AppState>,
+) -> Result<Response, AppError> {
     if !current_user.is_admin {
-        return Redirect::to("/").into_response();
+        return Ok(Redirect::to("/").into_response());
     }
 
     let user_count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM users")
         .fetch_one(&state.db)
-        .await
-        .unwrap_or((0,));
+        .await?;
     let brand_count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM brands")
         .fetch_one(&state.db)
-        .await
-        .unwrap_or((0,));
+        .await?;
     let flavor_count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM flavors")
         .fetch_one(&state.db)
-        .await
-        .unwrap_or((0,));
+        .await?;
     let mix_count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM mixes")
         .fetch_one(&state.db)
-        .await
-        .unwrap_or((0,));
+        .await?;
 
     let changelog = sqlx::query_as::<_, ChangelogRow>(
         "SELECT id, title, date(created_at, '+9 hours') AS created_on
          FROM changelog_entries ORDER BY id DESC",
     )
     .fetch_all(&state.db)
-    .await
-    .unwrap_or_default();
+    .await?;
     let requests = sqlx::query_as::<_, RequestRow>(
         "SELECT r.id, u.display_name, r.body, r.is_done, date(r.created_at, '+9 hours') AS created_on
          FROM feature_requests r JOIN users u ON u.id = r.user_id
          ORDER BY r.is_done, r.id DESC LIMIT 200",
     )
     .fetch_all(&state.db)
-    .await
-    .unwrap_or_default();
+    .await?;
 
-    AdminDashboardTemplate {
+    Ok(AdminDashboardTemplate {
         display_name: current_user.display_name,
         current_user_id: current_user.id,
         current_user_avatar: current_user.avatar_image_path,
@@ -98,7 +97,7 @@ async fn dashboard(current_user: CurrentUser, State(state): State<AppState>) -> 
         changelog,
         requests,
     }
-    .into_response()
+    .into_response())
 }
 
 #[derive(Deserialize)]
@@ -112,47 +111,81 @@ async fn create_changelog(
     current_user: CurrentUser,
     State(state): State<AppState>,
     Form(form): Form<ChangelogForm>,
-) -> impl IntoResponse {
+) -> Result<Response, AppError> {
     if !current_user.is_admin {
-        return Redirect::to("/");
+        return Ok(Redirect::to("/").into_response());
     }
     let title = form.title.trim();
     if !title.is_empty() {
-        let _ = sqlx::query("INSERT INTO changelog_entries (title, body) VALUES (?, ?)")
+        sqlx::query("INSERT INTO changelog_entries (title, body) VALUES (?, ?)")
             .bind(title)
             .bind(form.body.trim())
             .execute(&state.db)
-            .await;
+            .await?;
     }
-    Redirect::to("/admin")
+    Ok(Redirect::to("/admin").into_response())
 }
 
 async fn delete_changelog(
     current_user: CurrentUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
-) -> impl IntoResponse {
+) -> Result<Response, AppError> {
     if !current_user.is_admin {
-        return Redirect::to("/");
+        return Ok(Redirect::to("/").into_response());
     }
-    let _ = sqlx::query("DELETE FROM changelog_entries WHERE id = ?")
+    sqlx::query("DELETE FROM changelog_entries WHERE id = ?")
         .bind(id)
         .execute(&state.db)
-        .await;
-    Redirect::to("/admin")
+        .await?;
+    Ok(Redirect::to("/admin").into_response())
 }
 
 async fn toggle_request(
     current_user: CurrentUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
-) -> impl IntoResponse {
+) -> Result<Response, AppError> {
     if !current_user.is_admin {
-        return Redirect::to("/");
+        return Ok(Redirect::to("/").into_response());
     }
-    let _ = sqlx::query("UPDATE feature_requests SET is_done = 1 - is_done WHERE id = ?")
+    sqlx::query("UPDATE feature_requests SET is_done = 1 - is_done WHERE id = ?")
         .bind(id)
         .execute(&state.db)
-        .await;
-    Redirect::to("/admin")
+        .await?;
+    Ok(Redirect::to("/admin").into_response())
+}
+
+async fn grant_admin(
+    current_user: CurrentUser,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Response, AppError> {
+    if !current_user.is_admin {
+        return Ok(Redirect::to("/").into_response());
+    }
+    sqlx::query("UPDATE users SET is_admin = 1 WHERE id = ?")
+        .bind(id)
+        .execute(&state.db)
+        .await?;
+    Ok(Redirect::to("/users").into_response())
+}
+
+/// 管理者が誰もいなくならないよう、最後の1人からは外さない。
+async fn revoke_admin(
+    current_user: CurrentUser,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Response, AppError> {
+    if !current_user.is_admin {
+        return Ok(Redirect::to("/").into_response());
+    }
+    sqlx::query(
+        "UPDATE users SET is_admin = 0
+         WHERE id = ? AND (SELECT COUNT(*) FROM users WHERE is_admin = 1) > 1",
+    )
+    .bind(id)
+    .execute(&state.db)
+    .await?;
+    Ok(Redirect::to("/users").into_response())
 }

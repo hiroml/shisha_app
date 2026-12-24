@@ -1,15 +1,15 @@
-{% if ledgers.len() > 1 || is_own %}
+{% if viewer.can_edit() || ledgers.len() > 1 %}
 <div class="ledger-switcher">
   {% for l in ledgers %}
-  {% if is_own %}
+  {% if viewer.is_shared() %}
+  <a class="ledger-tab {% if l.active %}active{% endif %}" href="{{ viewer.base() }}{{ ledger_switch_redirect }}?ledger_id={{ l.id }}">{{ l.name }}</a>
+  {% else %}
   <form method="post" action="/ledgers/{{ l.id }}/switch" class="inline-form">
     <input type="hidden" name="redirect_to" value="{{ ledger_switch_redirect }}">
-    <button type="submit" class="ledger-tab {% if l.active %}active{% endif %}">{{ l.name }}</button>
+    <button type="submit" class="ledger-tab {% if l.active %}active{% endif %}">{{ l.name }}{% if let Some(owner) = l.owner_name %}（{{ owner }} さん）{% endif %}</button>
   </form>
-  {% else %}
-  <a class="ledger-tab {% if l.active %}active{% endif %}" href="{{ ledger_switch_redirect }}?user_id={{ target_user_id }}&ledger_id={{ l.id }}">{{ l.name }}</a>
   {% endif %}
   {% endfor %}
-  {% if is_own %}<a class="button button--secondary" href="/ledgers">台帳を管理</a>{% endif %}
+  {% if viewer.can_edit() %}<a class="button button--secondary" href="/ledgers">台帳を管理</a>{% endif %}
 </div>
 {% endif %}

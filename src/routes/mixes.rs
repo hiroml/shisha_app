@@ -1,18 +1,17 @@
-use crate::access;
+use crate::access::{back_to, IdPath, Viewer};
 use crate::auth::CurrentUser;
-use crate::ledger::{self, LedgerOption};
+use crate::error::{is_unique_violation, AppError};
+use crate::ledger::LedgerOption;
 use crate::models::{empty_string_as_none, none_if_empty, FlavorKind};
 use crate::state::AppState;
 use askama::Template;
 use askama_web::WebTemplate;
 use axum::extract::{Multipart, Path, Query, State};
-use axum::response::IntoResponse;
-use axum::response::Redirect;
+use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Form, Router};
 use serde::Deserialize;
 use std::collections::HashMap;
-use tower_sessions::Session;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -42,6 +41,7 @@ struct MixListItem {
 
 #[derive(sqlx::FromRow)]
 struct Thumbnail {
+    mix_id: i64,
     name: String,
     image_path: Option<String>,
 }
@@ -79,47 +79,25 @@ pub struct MixSearchQuery {
     brand_id: Option<i64>,
     #[serde(default)]
     kind: String,
-    #[serde(default, deserialize_with = "empty_string_as_none")]
-    user_id: Option<i64>,
-    #[serde(default, deserialize_with = "empty_string_as_none")]
-    ledger_id: Option<i64>,
 }
 
 #[derive(Template, WebTemplate)]
 #[template(path = "mixes_list.html")]
 struct MixesListTemplate {
-    display_name: String,
-    current_user_id: i64,
-    current_user_avatar: Option<String>,
-    current_user_is_admin: bool,
+    viewer: Viewer,
     mixes: Vec<MixCard>,
     q: String,
     brand_options: Vec<BrandFilterOption>,
     kind_options: Vec<KindOption>,
-    owner_display_name: Option<String>,
-    target_user_id: i64,
-    target_ledger_id: i64,
     ledgers: Vec<LedgerOption>,
-    is_own: bool,
     ledger_switch_redirect: &'static str,
 }
 
-async fn list(
-    current_user: CurrentUser,
+pub(super) async fn list(
+    viewer: Viewer,
     State(state): State<AppState>,
-    session: Session,
     Query(query): Query<MixSearchQuery>,
-) -> impl IntoResponse {
-    let target_user_id = query.user_id.unwrap_or(current_user.id);
-    let is_own = target_user_id == current_user.id;
-    if !access::can_view(&session, &state, current_user.id, target_user_id).await {
-        return Redirect::to("/").into_response();
-    }
-    let target_ledger_id =
-        ledger::resolve_target_ledger_id(&session, &state, target_user_id, is_own, query.ledger_id)
-            .await;
-    let ledgers = ledger::ledger_options(&state, target_user_id, target_ledger_id).await;
-
+) -> Result<Response, AppError> {
     let q_trim = query.q.trim().to_string();
     let like = format!("%{q_trim}%");
     let kind_filter = query.kind.trim().to_string();
@@ -130,7 +108,7 @@ async fn list(
          FROM mixes m
          WHERE m.ledger_id = ?
            AND (? = 1 OR m.is_public = 1)
-           AND (? = '' OR m.name LIKE ? OR m.notes LIKE ? OR EXISTS (
+           AND (? = '' OR m.name LIKE ? OR (? AND m.notes LIKE ?) OR EXISTS (
                  SELECT 1 FROM mix_flavors mf JOIN flavors f ON f.id = mf.flavor_id JOIN brands b ON b.id = f.brand_id
                  WHERE mf.mix_id = m.id AND (f.name LIKE ? OR b.name LIKE ?)))
            AND (? IS NULL OR EXISTS (
@@ -141,10 +119,11 @@ async fn list(
                  WHERE mf.mix_id = m.id AND f.flavor_kind = ?))
          ORDER BY m.name",
     )
-    .bind(target_ledger_id)
-    .bind(is_own)
+    .bind(viewer.ledger.id)
+    .bind(viewer.can_edit())
     .bind(&q_trim)
     .bind(&like)
+    .bind(viewer.logged_in())
     .bind(&like)
     .bind(&like)
     .bind(&like)
@@ -153,35 +132,40 @@ async fn list(
     .bind(&kind_filter)
     .bind(&kind_filter)
     .fetch_all(&state.db)
-    .await
-    .unwrap_or_default();
+    .await?;
 
-    let mut mix_cards = Vec::with_capacity(mixes.len());
-    for mix in mixes {
-        let thumbnails = sqlx::query_as::<_, Thumbnail>(
-            "SELECT f.name, f.box_image_path AS image_path FROM mix_flavors mf JOIN flavors f ON f.id = mf.flavor_id
-             WHERE mf.mix_id = ? ORDER BY f.name LIMIT 4",
-        )
-        .bind(mix.id)
-        .fetch_all(&state.db)
-        .await
-        .unwrap_or_default();
-
-        mix_cards.push(MixCard {
+    // サムネイルは台帳の分をまとめて取り、ミックスごとに先頭の4つを使う。
+    let mut thumbnails: HashMap<i64, Vec<Thumbnail>> = HashMap::new();
+    let rows = sqlx::query_as::<_, Thumbnail>(
+        "SELECT mf.mix_id, f.name, f.box_image_path AS image_path
+         FROM mix_flavors mf JOIN flavors f ON f.id = mf.flavor_id JOIN mixes m ON m.id = mf.mix_id
+         WHERE m.ledger_id = ? ORDER BY f.name",
+    )
+    .bind(viewer.ledger.id)
+    .fetch_all(&state.db)
+    .await?;
+    for row in rows {
+        let list = thumbnails.entry(row.mix_id).or_default();
+        if list.len() < 4 {
+            list.push(row);
+        }
+    }
+    let mix_cards = mixes
+        .into_iter()
+        .map(|mix| MixCard {
+            thumbnails: thumbnails.remove(&mix.id).unwrap_or_default(),
             id: mix.id,
             name: mix.name,
             avg_rating: mix.avg_rating,
-            thumbnails,
-        });
-    }
+        })
+        .collect();
 
     let brands = sqlx::query_as::<_, BrandRow>(
         "SELECT id, name FROM brands WHERE ledger_id = ? ORDER BY name",
     )
-    .bind(target_ledger_id)
+    .bind(viewer.ledger.id)
     .fetch_all(&state.db)
-    .await
-    .unwrap_or_default();
+    .await?;
 
     let brand_options = brands
         .into_iter()
@@ -201,35 +185,16 @@ async fn list(
         })
         .collect();
 
-    let owner_display_name = if is_own {
-        None
-    } else {
-        sqlx::query_as::<_, (String,)>("SELECT display_name FROM users WHERE id = ?")
-            .bind(target_user_id)
-            .fetch_optional(&state.db)
-            .await
-            .ok()
-            .flatten()
-            .map(|(n,)| n)
-    };
-
-    MixesListTemplate {
-        display_name: current_user.display_name,
-        current_user_id: current_user.id,
-        current_user_avatar: current_user.avatar_image_path.clone(),
-        current_user_is_admin: current_user.is_admin,
+    Ok(MixesListTemplate {
+        ledgers: viewer.ledgers(&state).await?,
+        viewer,
         mixes: mix_cards,
         q: query.q,
         brand_options,
         kind_options,
-        owner_display_name,
-        target_user_id,
-        target_ledger_id,
-        ledgers,
-        is_own,
         ledger_switch_redirect: "/mixes",
     }
-    .into_response()
+    .into_response())
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -301,7 +266,7 @@ async fn render_form(
     mix_id: Option<i64>,
     input: MixFormInput,
     error: Option<String>,
-) -> axum::response::Response {
+) -> Result<Response, AppError> {
     let rows = sqlx::query_as::<_, FlavorRow>(
         "SELECT f.id, f.name, b.id AS brand_id, b.name AS brand_name, f.flavor_kind
          FROM flavors f JOIN brands b ON b.id = f.brand_id
@@ -309,8 +274,7 @@ async fn render_form(
     )
     .bind(ledger_id)
     .fetch_all(&state.db)
-    .await
-    .unwrap_or_default();
+    .await?;
 
     let selected = input
         .flavor_ids
@@ -344,7 +308,7 @@ async fn render_form(
         }
     }
 
-    MixFormTemplate {
+    Ok(MixFormTemplate {
         display_name: current_user.display_name,
         current_user_id: current_user.id,
         current_user_avatar: current_user.avatar_image_path,
@@ -357,7 +321,7 @@ async fn render_form(
         groups,
         selected,
     }
-    .into_response()
+    .into_response())
 }
 
 async fn read_form(mut multipart: Multipart) -> MixFormInput {
@@ -491,80 +455,89 @@ async fn save_mix(
 
 async fn validate_and_save(
     state: &AppState,
-    owner_user_id: i64,
-    ledger_id: i64,
+    viewer: &Viewer,
     mix_id: Option<i64>,
     input: &MixFormInput,
-) -> Result<i64, String> {
-    let items = validate(input)?;
-    save_mix(state, owner_user_id, ledger_id, mix_id, input, &items)
-        .await
-        .map_err(|e| match e {
-            sqlx::Error::Database(db) if db.is_unique_violation() => {
-                "同じ名前のミックスが既にあります。同じレシピをもう一度作った場合は、登録済みのミックスを開いて「作った」を押すと日付ごとに記録できます。".to_string()
-            }
-            sqlx::Error::RowNotFound => {
-                "選択したフレーバーが見つかりません。選び直してください。".to_string()
-            }
-            e => {
-                tracing::error!("saving mix failed: {e}");
-                "ミックスの保存に失敗しました。".to_string()
-            }
-        })
+) -> Result<Result<i64, String>, sqlx::Error> {
+    let items = match validate(input) {
+        Ok(items) => items,
+        Err(e) => return Ok(Err(e)),
+    };
+    let ledger = &viewer.ledger;
+    match save_mix(state, ledger.owner_user_id, ledger.id, mix_id, input, &items).await {
+        Ok(id) => Ok(Ok(id)),
+        Err(e) if is_unique_violation(&e) => Ok(Err("同じ名前のミックスが既にあります。同じレシピをもう一度作った場合は、登録済みのミックスを開いて「作った」を押すと日付ごとに記録できます。".to_string())),
+        Err(sqlx::Error::RowNotFound) => Ok(Err(
+            "選択したフレーバーが見つかりません。選び直してください。".to_string(),
+        )),
+        Err(e) => Err(e),
+    }
 }
+
+const FIND_LEDGER: &str = "SELECT ledger_id FROM mixes WHERE id = ?";
 
 async fn new_form(
     current_user: CurrentUser,
+    viewer: Viewer,
     State(state): State<AppState>,
-    session: Session,
-) -> impl IntoResponse {
-    let ledger_id = ledger::active_ledger_id(&session, &state, current_user.id).await;
+) -> Result<Response, AppError> {
     let input = MixFormInput::default();
-    render_form(&state, current_user, ledger_id, None, input, None).await
+    render_form(&state, current_user, viewer.ledger.id, None, input, None).await
 }
 
 async fn create(
     current_user: CurrentUser,
+    viewer: Viewer,
     State(state): State<AppState>,
-    session: Session,
     multipart: Multipart,
-) -> axum::response::Response {
-    let ledger_id = ledger::active_ledger_id(&session, &state, current_user.id).await;
-    let input = read_form(multipart).await;
-    match validate_and_save(&state, current_user.id, ledger_id, None, &input).await {
-        Ok(id) => Redirect::to(&format!("/mixes/{id}")).into_response(),
-        Err(e) => render_form(&state, current_user, ledger_id, None, input, Some(e)).await,
-    }
+) -> Result<Response, AppError> {
+    save(
+        current_user,
+        viewer,
+        &state,
+        None,
+        read_form(multipart).await,
+    )
+    .await
 }
 
-async fn owned_mix_ledger(state: &AppState, id: i64, user_id: i64) -> Option<i64> {
-    sqlx::query_as::<_, (i64,)>("SELECT ledger_id FROM mixes WHERE id = ? AND owner_user_id = ?")
-        .bind(id)
-        .bind(user_id)
-        .fetch_optional(&state.db)
-        .await
-        .ok()
-        .flatten()
-        .map(|(l,)| l)
+async fn save(
+    current_user: CurrentUser,
+    viewer: Viewer,
+    state: &AppState,
+    mix_id: Option<i64>,
+    input: MixFormInput,
+) -> Result<Response, AppError> {
+    match validate_and_save(state, &viewer, mix_id, &input).await? {
+        Ok(id) => Ok(Redirect::to(&format!("/mixes/{id}")).into_response()),
+        Err(e) => {
+            render_form(
+                state,
+                current_user,
+                viewer.ledger.id,
+                mix_id,
+                input,
+                Some(e),
+            )
+            .await
+        }
+    }
 }
 
 async fn edit_form(
     current_user: CurrentUser,
+    mut viewer: Viewer,
     State(state): State<AppState>,
     Path(id): Path<i64>,
-) -> axum::response::Response {
-    let Some(ledger_id) = owned_mix_ledger(&state, id, current_user.id).await else {
-        return Redirect::to("/mixes").into_response();
-    };
-    let Ok((name, notes, is_public)) = sqlx::query_as::<_, (String, Option<String>, bool)>(
-        "SELECT name, notes, is_public FROM mixes WHERE id = ?",
-    )
-    .bind(id)
-    .fetch_one(&state.db)
-    .await
-    else {
-        return Redirect::to("/mixes").into_response();
-    };
+) -> Result<Response, AppError> {
+    if !viewer.enter_item(&state, FIND_LEDGER, id).await? {
+        return Ok(back_to(&viewer, "/mixes"));
+    }
+    let (name, notes, is_public): (String, Option<String>, bool) =
+        sqlx::query_as("SELECT name, notes, is_public FROM mixes WHERE id = ?")
+            .bind(id)
+            .fetch_one(&state.db)
+            .await?;
     let mut input = MixFormInput {
         name,
         notes: notes.unwrap_or_default(),
@@ -576,8 +549,7 @@ async fn edit_form(
     )
     .bind(id)
     .fetch_all(&state.db)
-    .await
-    .unwrap_or_default();
+    .await?;
     for (flavor_id, ratio, grams) in items {
         input.flavor_ids.push(flavor_id);
         if let Some(r) = ratio {
@@ -587,42 +559,54 @@ async fn edit_form(
             input.grams.insert(flavor_id, g.to_string());
         }
     }
-    render_form(&state, current_user, ledger_id, Some(id), input, None).await
+    render_form(
+        &state,
+        current_user,
+        viewer.ledger.id,
+        Some(id),
+        input,
+        None,
+    )
+    .await
 }
 
 async fn update(
     current_user: CurrentUser,
+    mut viewer: Viewer,
     State(state): State<AppState>,
     Path(id): Path<i64>,
     multipart: Multipart,
-) -> axum::response::Response {
-    let Some(ledger_id) = owned_mix_ledger(&state, id, current_user.id).await else {
-        return Redirect::to("/mixes").into_response();
-    };
-    let input = read_form(multipart).await;
-    match validate_and_save(&state, current_user.id, ledger_id, Some(id), &input).await {
-        Ok(id) => Redirect::to(&format!("/mixes/{id}")).into_response(),
-        Err(e) => render_form(&state, current_user, ledger_id, Some(id), input, Some(e)).await,
+) -> Result<Response, AppError> {
+    if !viewer.enter_item(&state, FIND_LEDGER, id).await? {
+        return Ok(back_to(&viewer, "/mixes"));
     }
+    save(
+        current_user,
+        viewer,
+        &state,
+        Some(id),
+        read_form(multipart).await,
+    )
+    .await
 }
 
 async fn delete(
-    current_user: CurrentUser,
+    mut viewer: Viewer,
     State(state): State<AppState>,
     Path(id): Path<i64>,
-) -> impl IntoResponse {
-    let _ = sqlx::query("DELETE FROM mixes WHERE id = ? AND owner_user_id = ?")
-        .bind(id)
-        .bind(current_user.id)
-        .execute(&state.db)
-        .await;
-    Redirect::to("/mixes")
+) -> Result<Response, AppError> {
+    if viewer.enter_item(&state, FIND_LEDGER, id).await? {
+        sqlx::query("DELETE FROM mixes WHERE id = ?")
+            .bind(id)
+            .execute(&state.db)
+            .await?;
+    }
+    Ok(Redirect::to("/mixes").into_response())
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 struct MixDetailRow {
     id: i64,
-    owner_user_id: i64,
     name: String,
     notes: Option<String>,
     is_public: bool,
@@ -694,13 +678,9 @@ struct CommentView {
 #[derive(Template, WebTemplate)]
 #[template(path = "mix_show.html")]
 struct MixShowTemplate {
-    display_name: String,
-    current_user_id: i64,
-    current_user_avatar: Option<String>,
-    current_user_is_admin: bool,
+    viewer: Viewer,
     id: i64,
     name: String,
-    owner_user_id: i64,
     notes: String,
     avg_rating: Option<f64>,
     rating_count: i64,
@@ -711,32 +691,23 @@ struct MixShowTemplate {
     make_logs: Vec<MakeLogRow>,
     today: String,
     comments: Vec<CommentView>,
-    is_owner: bool,
     is_public: bool,
 }
 
-async fn show(
-    current_user: CurrentUser,
+pub(super) async fn show(
+    mut viewer: Viewer,
     State(state): State<AppState>,
-    session: Session,
-    Path(id): Path<i64>,
-) -> impl IntoResponse {
+    Path(IdPath { id }): Path<IdPath>,
+) -> Result<Response, AppError> {
+    if !can_view_mix(&mut viewer, &state, id).await? {
+        return Ok(back_to(&viewer, "/mixes"));
+    }
     let mix = sqlx::query_as::<_, MixDetailRow>(
-        "SELECT id, owner_user_id, name, notes, is_public FROM mixes WHERE id = ?",
+        "SELECT id, name, notes, is_public FROM mixes WHERE id = ?",
     )
     .bind(id)
-    .fetch_optional(&state.db)
-    .await
-    .ok()
-    .flatten();
-
-    let Some(mix) = mix else {
-        return Redirect::to("/mixes").into_response();
-    };
-    if !can_view_mix(&session, &state, current_user.id, id).await {
-        return Redirect::to("/mixes").into_response();
-    }
-    let is_owner = mix.owner_user_id == current_user.id;
+    .fetch_one(&state.db)
+    .await?;
 
     let flavors = sqlx::query_as::<_, MixFlavorRow>(
         "SELECT f.id, f.name, f.box_image_path, mf.ratio_percent, mf.grams
@@ -745,25 +716,21 @@ async fn show(
     )
     .bind(id)
     .fetch_all(&state.db)
-    .await
-    .unwrap_or_default();
+    .await?;
 
     let (avg_rating, rating_count): (Option<f64>, i64) =
         sqlx::query_as("SELECT AVG(rating), COUNT(*) FROM mix_ratings WHERE mix_id = ?")
             .bind(id)
             .fetch_one(&state.db)
-            .await
-            .unwrap_or((None, 0));
+            .await?;
 
     let your_rating: Option<i64> = sqlx::query_as::<_, (i64,)>(
         "SELECT rating FROM mix_ratings WHERE mix_id = ? AND user_id = ?",
     )
     .bind(id)
-    .bind(current_user.id)
+    .bind(viewer.user_id())
     .fetch_optional(&state.db)
-    .await
-    .ok()
-    .flatten()
+    .await?
     .map(|(r,)| r);
 
     let avg_rounded = avg_rating.map(|v| v.round() as i64).unwrap_or(0);
@@ -777,17 +744,18 @@ async fn show(
         *filled = (i as i64) < your_rating_value;
     }
 
+    // コメントは、ログインしている人にだけ見せる。
     let comment_rows = sqlx::query_as::<_, CommentRow>(
         "SELECT c.id, c.user_id, u.display_name, c.body, c.visible_to_others
          FROM mix_comments c JOIN users u ON u.id = c.user_id
-         WHERE c.mix_id = ? AND (c.visible_to_others = 1 OR c.user_id = ?)
+         WHERE c.mix_id = ? AND ? AND (c.visible_to_others = 1 OR c.user_id = ?)
          ORDER BY c.created_at",
     )
     .bind(id)
-    .bind(current_user.id)
+    .bind(viewer.logged_in())
+    .bind(viewer.user_id())
     .fetch_all(&state.db)
-    .await
-    .unwrap_or_default();
+    .await?;
 
     let comments = comment_rows
         .into_iter()
@@ -795,7 +763,7 @@ async fn show(
             id: c.id,
             display_name: c.display_name,
             body: c.body,
-            is_mine: c.user_id == current_user.id,
+            is_mine: c.user_id == viewer.user_id(),
             hidden_from_others: c.visible_to_others == 0,
         })
         .collect();
@@ -807,22 +775,15 @@ async fn show(
     )
     .bind(id)
     .fetch_all(&state.db)
-    .await
-    .unwrap_or_default();
-    let today = sqlx::query_as::<_, (String,)>("SELECT date('now', '+9 hours')")
+    .await?;
+    let (today,): (String,) = sqlx::query_as("SELECT date('now', '+9 hours')")
         .fetch_one(&state.db)
-        .await
-        .map(|(d,)| d)
-        .unwrap_or_default();
+        .await?;
 
-    MixShowTemplate {
-        display_name: current_user.display_name,
-        current_user_id: current_user.id,
-        current_user_avatar: current_user.avatar_image_path.clone(),
-        current_user_is_admin: current_user.is_admin,
+    Ok(MixShowTemplate {
+        viewer,
         id: mix.id,
         name: mix.name,
-        owner_user_id: mix.owner_user_id,
         notes: mix.notes.unwrap_or_default(),
         avg_rating,
         rating_count,
@@ -833,37 +794,24 @@ async fn show(
         make_logs,
         today,
         comments,
-        is_owner,
         is_public: mix.is_public,
     }
-    .into_response()
+    .into_response())
 }
 
-/// 本人、または共有URLを開いた人が見る公開ミックスだけを許可する。
-async fn can_view_mix(session: &Session, state: &AppState, viewer_id: i64, mix_id: i64) -> bool {
-    let row =
-        sqlx::query_as::<_, (i64, bool)>("SELECT owner_user_id, is_public FROM mixes WHERE id = ?")
-            .bind(mix_id)
-            .fetch_optional(&state.db)
-            .await
-            .ok()
-            .flatten();
-    match row {
-        Some((owner_id, _)) if owner_id == viewer_id => true,
-        Some((owner_id, true)) => access::can_view(session, state, viewer_id, owner_id).await,
-        _ => false,
+/// 共有画面では、公開しているミックスだけを見せる。
+async fn can_view_mix(viewer: &mut Viewer, state: &AppState, id: i64) -> Result<bool, sqlx::Error> {
+    if !viewer.enter_item(state, FIND_LEDGER, id).await? {
+        return Ok(false);
     }
-}
-
-async fn ensure_owner(state: &AppState, id: i64, owner_user_id: i64) -> bool {
-    sqlx::query_as::<_, (i64,)>("SELECT owner_user_id FROM mixes WHERE id = ?")
+    if viewer.can_edit() {
+        return Ok(true);
+    }
+    let (is_public,): (bool,) = sqlx::query_as("SELECT is_public FROM mixes WHERE id = ?")
         .bind(id)
-        .fetch_optional(&state.db)
-        .await
-        .ok()
-        .flatten()
-        .map(|(o,)| o == owner_user_id)
-        .unwrap_or(false)
+        .fetch_one(&state.db)
+        .await?;
+    Ok(is_public)
 }
 
 #[derive(Deserialize)]
@@ -871,20 +819,20 @@ pub struct RatingForm {
     rating: i64,
 }
 
-async fn update_rating(
+pub(super) async fn update_rating(
     current_user: CurrentUser,
+    mut viewer: Viewer,
     State(state): State<AppState>,
-    session: Session,
-    Path(id): Path<i64>,
+    Path(IdPath { id }): Path<IdPath>,
     Form(form): Form<RatingForm>,
-) -> impl IntoResponse {
+) -> Result<Response, AppError> {
     if !(1..=5).contains(&form.rating) {
-        return Redirect::to(&format!("/mixes/{id}"));
+        return Ok(Redirect::to(&format!("{}/mixes/{id}", viewer.base())).into_response());
     }
-    if !can_view_mix(&session, &state, current_user.id, id).await {
-        return Redirect::to("/mixes");
+    if !can_view_mix(&mut viewer, &state, id).await? {
+        return Ok(back_to(&viewer, "/mixes"));
     }
-    let _ = sqlx::query(
+    sqlx::query(
         "INSERT INTO mix_ratings (mix_id, user_id, rating) VALUES (?, ?, ?)
          ON CONFLICT(mix_id, user_id) DO UPDATE SET rating = excluded.rating, updated_at = datetime('now')",
     )
@@ -892,8 +840,8 @@ async fn update_rating(
     .bind(current_user.id)
     .bind(form.rating)
     .execute(&state.db)
-    .await;
-    Redirect::to(&format!("/mixes/{id}"))
+    .await?;
+    Ok(Redirect::to(&format!("{}/mixes/{id}", viewer.base())).into_response())
 }
 
 #[derive(Deserialize)]
@@ -902,20 +850,20 @@ pub struct NotesForm {
 }
 
 async fn update_notes(
-    current_user: CurrentUser,
+    mut viewer: Viewer,
     State(state): State<AppState>,
     Path(id): Path<i64>,
     Form(form): Form<NotesForm>,
-) -> impl IntoResponse {
-    if !ensure_owner(&state, id, current_user.id).await {
-        return Redirect::to("/mixes");
+) -> Result<Response, AppError> {
+    if !viewer.enter_item(&state, FIND_LEDGER, id).await? {
+        return Ok(back_to(&viewer, "/mixes"));
     }
-    let _ = sqlx::query("UPDATE mixes SET notes = ?, updated_at = datetime('now') WHERE id = ?")
+    sqlx::query("UPDATE mixes SET notes = ?, updated_at = datetime('now') WHERE id = ?")
         .bind(form.notes)
         .bind(id)
         .execute(&state.db)
-        .await;
-    Redirect::to(&format!("/mixes/{id}"))
+        .await?;
+    Ok(Redirect::to(&format!("{}/mixes/{id}", viewer.base())).into_response())
 }
 
 #[derive(Deserialize)]
@@ -925,13 +873,13 @@ pub struct VisibilityForm {
 }
 
 async fn update_visibility(
-    current_user: CurrentUser,
+    mut viewer: Viewer,
     State(state): State<AppState>,
     Path(id): Path<i64>,
     Form(form): Form<VisibilityForm>,
-) -> impl IntoResponse {
-    if !ensure_owner(&state, id, current_user.id).await {
-        return Redirect::to("/mixes");
+) -> Result<Response, AppError> {
+    if !viewer.enter_item(&state, FIND_LEDGER, id).await? {
+        return Ok(back_to(&viewer, "/mixes"));
     }
     let _ =
         sqlx::query("UPDATE mixes SET is_public = ?, updated_at = datetime('now') WHERE id = ?")
@@ -939,7 +887,7 @@ async fn update_visibility(
             .bind(id)
             .execute(&state.db)
             .await;
-    Redirect::to(&format!("/mixes/{id}"))
+    Ok(Redirect::to(&format!("{}/mixes/{id}", viewer.base())).into_response())
 }
 
 #[derive(Deserialize)]
@@ -951,18 +899,16 @@ pub struct ConsumeForm {
 /// 「作った」操作: 日付を履歴に残し、レシピの各フレーバーのグラム数を、容量(capacity_grams)が
 /// 設定されているフレーバーに限って在庫（remaining_percent）から差し引く。
 async fn consume(
-    current_user: CurrentUser,
+    mut viewer: Viewer,
     State(state): State<AppState>,
     Path(id): Path<i64>,
     Form(form): Form<ConsumeForm>,
-) -> impl IntoResponse {
-    if !ensure_owner(&state, id, current_user.id).await {
-        return Redirect::to("/mixes");
+) -> Result<Response, AppError> {
+    if !viewer.enter_item(&state, FIND_LEDGER, id).await? {
+        return Ok(back_to(&viewer, "/mixes"));
     }
-    if let Err(e) = record_make(&state, id, &form.made_on).await {
-        tracing::error!("recording mix make failed: {e}");
-    }
-    Redirect::to(&format!("/mixes/{id}"))
+    record_make(&state, id, &form.made_on).await?;
+    Ok(Redirect::to(&format!("{}/mixes/{id}", viewer.base())).into_response())
 }
 
 async fn record_make(state: &AppState, mix_id: i64, made_on: &str) -> Result<(), sqlx::Error> {
@@ -1010,17 +956,15 @@ async fn record_make(state: &AppState, mix_id: i64, made_on: &str) -> Result<(),
 
 /// 「作った」の取り消し: その回に減らした分を在庫へ戻し、履歴を消す。
 async fn undo_make(
-    current_user: CurrentUser,
+    mut viewer: Viewer,
     State(state): State<AppState>,
     Path((id, log_id)): Path<(i64, i64)>,
-) -> impl IntoResponse {
-    if !ensure_owner(&state, id, current_user.id).await {
-        return Redirect::to("/mixes");
+) -> Result<Response, AppError> {
+    if !viewer.enter_item(&state, FIND_LEDGER, id).await? {
+        return Ok(back_to(&viewer, "/mixes"));
     }
-    if let Err(e) = revert_make(&state, id, log_id).await {
-        tracing::error!("undoing mix make failed: {e}");
-    }
-    Redirect::to(&format!("/mixes/{id}"))
+    revert_make(&state, id, log_id).await?;
+    Ok(Redirect::to(&format!("{}/mixes/{id}", viewer.base())).into_response())
 }
 
 async fn revert_make(state: &AppState, mix_id: i64, log_id: i64) -> Result<(), sqlx::Error> {
@@ -1051,22 +995,22 @@ pub struct CommentForm {
     visible_to_others: Option<String>,
 }
 
-async fn create_comment(
+pub(super) async fn create_comment(
     current_user: CurrentUser,
+    mut viewer: Viewer,
     State(state): State<AppState>,
-    session: Session,
-    Path(id): Path<i64>,
+    Path(IdPath { id }): Path<IdPath>,
     Form(form): Form<CommentForm>,
-) -> impl IntoResponse {
+) -> Result<Response, AppError> {
     let body = form.body.trim().to_string();
     if body.is_empty() {
-        return Redirect::to(&format!("/mixes/{id}"));
+        return Ok(Redirect::to(&format!("{}/mixes/{id}", viewer.base())).into_response());
     }
-    if !can_view_mix(&session, &state, current_user.id, id).await {
-        return Redirect::to("/mixes");
+    if !can_view_mix(&mut viewer, &state, id).await? {
+        return Ok(back_to(&viewer, "/mixes"));
     }
     let visible = form.visible_to_others.is_some();
-    let _ = sqlx::query(
+    sqlx::query(
         "INSERT INTO mix_comments (mix_id, user_id, body, visible_to_others) VALUES (?, ?, ?, ?)",
     )
     .bind(id)
@@ -1074,20 +1018,27 @@ async fn create_comment(
     .bind(&body)
     .bind(visible)
     .execute(&state.db)
-    .await;
-    Redirect::to(&format!("/mixes/{id}"))
+    .await?;
+    Ok(Redirect::to(&format!("{}/mixes/{id}", viewer.base())).into_response())
 }
 
-async fn delete_comment(
+#[derive(Deserialize)]
+pub struct CommentPath {
+    id: i64,
+    comment_id: i64,
+}
+
+pub(super) async fn delete_comment(
     current_user: CurrentUser,
+    viewer: Viewer,
     State(state): State<AppState>,
-    Path((id, comment_id)): Path<(i64, i64)>,
-) -> impl IntoResponse {
-    let _ = sqlx::query("DELETE FROM mix_comments WHERE id = ? AND mix_id = ? AND user_id = ?")
+    Path(CommentPath { id, comment_id }): Path<CommentPath>,
+) -> Result<Response, AppError> {
+    sqlx::query("DELETE FROM mix_comments WHERE id = ? AND mix_id = ? AND user_id = ?")
         .bind(comment_id)
         .bind(id)
         .bind(current_user.id)
         .execute(&state.db)
-        .await;
-    Redirect::to(&format!("/mixes/{id}"))
+        .await?;
+    Ok(Redirect::to(&format!("{}/mixes/{id}", viewer.base())).into_response())
 }

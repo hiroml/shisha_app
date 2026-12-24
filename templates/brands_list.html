@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 {% block title %}ブランド一覧{% endblock %}
-{% block nav %}{% include "_nav.html" %}{% endblock %}
+{% block nav %}{% include "_viewer_nav.html" %}{% endblock %}
 {% block content %}
 <section>
   <div class="page-header">
     {% if pick_for == "flavor" %}
     <h2>ブランドを選択</h2>
-    {% else if let Some(owner) = owner_display_name %}
+    {% else if let Some(owner) = viewer.owner_name() %}
     <h2>{{ owner }} さんのブランド一覧</h2>
     {% else %}
     <h2>ブランド一覧</h2>
@@ -14,13 +14,12 @@
     {% endif %}
   </div>
   {% include "_ledger_switcher.html" %}
-  <form class="filter-bar" method="get" action="/brands">
+  <form class="filter-bar" method="get" action="{{ viewer.base() }}/brands">
     {% if pick_for == "flavor" %}
     <input type="hidden" name="pick_for" value="flavor">
     {% endif %}
-    {% if owner_display_name.is_some() %}
-    <input type="hidden" name="user_id" value="{{ target_user_id }}">
-    <input type="hidden" name="ledger_id" value="{{ target_ledger_id }}">
+    {% if viewer.is_shared() %}
+    <input type="hidden" name="ledger_id" value="{{ viewer.ledger.id }}">
     {% endif %}
     <label>
       ブランド名・よみがな
@@ -32,7 +31,7 @@
     </label>
     <button class="button" type="submit">検索</button>
   </form>
-  <p class="result-count" role="status">登録済みのブランド: {{ brand_count }}件{% if is_own %} / 未登録の有名ブランド: {{ template_count }}件{% endif %}</p>
+  <p class="result-count" role="status">登録済みのブランド: {{ brand_count }}件{% if viewer.can_edit() %} / 未登録の有名ブランド: {{ template_count }}件{% endif %}</p>
   {% if pick_for == "flavor" %}
   <div class="card-grid">
     <a class="card" href="/flavors/new">
@@ -45,9 +44,9 @@
   <h3 class="group-title">{{ group.label }}</h3>
   <div class="card-grid">
     {% for brand in group.brands %}
-    <a class="card" href="{% if pick_for == "flavor" %}/flavors/new?brand_id={{ brand.id }}{% else %}/brands/{{ brand.id }}{% endif %}">
+    <a class="card" href="{% if pick_for == "flavor" %}/flavors/new?brand_id={{ brand.id }}{% else %}{{ viewer.base() }}/brands/{{ brand.id }}{% endif %}">
       {% if let Some(path) = brand.logo_image_path %}
-      <img class="card-image" src="/uploads/{{ path }}" alt="{{ brand.name }}のロゴ">
+      <img class="card-image" src="{{ viewer.base() }}/uploads/{{ path }}" alt="{{ brand.name }}のロゴ">
       {% else %}
       <div class="card-image card-image--placeholder">{{ brand.name }}</div>
       {% endif %}

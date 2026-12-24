@@ -1,31 +1,45 @@
 {% extends "base.html" %}
 {% block title %}味の系統の管理{% endblock %}
-{% block nav %}{% include "_nav.html" %}{% endblock %}
+{% block nav %}{% include "_viewer_nav.html" %}{% endblock %}
 {% block content %}
 <section>
-  <h2>味の系統の管理（{{ ledger_name }}）</h2>
+  <div class="page-header">
+    {% if let Some(owner) = viewer.owner_name() %}
+    <h2>{{ owner }} さんの味の系統</h2>
+    {% else %}
+    <h2>味の系統</h2>
+    {% endif %}
+  </div>
+  {% include "_ledger_switcher.html" %}
   {% if let Some(message) = error %}
-  <p class="error">{{ message }}</p>
+  <p class="error" role="alert">{{ message }}</p>
   {% endif %}
-  <p class="card-meta">味の系統は台帳ごとに独立しています。切り替えたい台帳は「台帳」ページで切り替えてください。</p>
+  <p class="card-meta">{% if viewer.can_edit() %}味の系統は台帳ごとに独立しています。{% endif %}件数を押すと、その系統のフレーバーを表示します。</p>
 
   {% for c in categories %}
   <div class="ledger-row">
     <div class="ledger-row-main">
       <strong>{{ c.name }}</strong>
+      <a href="{{ viewer.filter_url("/flavors", "taste_category_id", c.id) }}">フレーバー {{ c.flavor_count }}件</a>
     </div>
+    {% if viewer.can_edit() %}
     <div class="button-group">
       <form method="post" action="/taste-categories/{{ c.id }}/rename" class="inline-form ledger-rename-form">
-        <input type="text" name="name" value="{{ c.name }}" required>
+        <input type="text" name="name" value="{{ c.name }}" aria-label="系統名" required>
         <button type="submit" class="button button--secondary">名前を変更</button>
       </form>
       <form method="post" action="/taste-categories/{{ c.id }}/delete" class="inline-form" data-confirm="系統「{{ c.name }}」を削除しますか？ この系統を付けたフレーバーからも外れます。">
         <button type="submit" class="button button--danger">削除</button>
       </form>
     </div>
+    {% endif %}
   </div>
   {% endfor %}
+  {% if categories.is_empty() %}
+  <p>味の系統が登録されていません。</p>
+  {% endif %}
 
+  {% if viewer.can_edit() %}
   <h3>新しい系統を追加</h3>
   <form method="post" action="/taste-categories" class="auth-form">
     <label>
@@ -34,5 +48,6 @@
     </label>
     <button class="button" type="submit">追加する</button>
   </form>
+  {% endif %}
 </section>
 {% endblock %}

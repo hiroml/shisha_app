@@ -3,7 +3,8 @@
 {% block nav %}{% include "_nav.html" %}{% endblock %}
 {% block content %}
 <section>
-  <p>ようこそ、{{ display_name }} さん。（現在の台帳: {{ ledger_name }}）</p>
+  <p>ようこそ、{{ display_name }} さん。</p>
+  {% include "_ledger_switcher.html" %}
 
   <div class="stat-row">
     <a class="card card-body" href="/brands"><span class="card-meta">ブランド</span><span class="stat-number">{{ brand_count }}</span></a>
@@ -37,6 +38,7 @@
       {% endfor %}
     </figure>
   </div>
+  <p><a class="button button--secondary" href="/stats">統計をくわしく見る</a></p>
   {% endif %}
 
   <h3>最近の更新</h3>

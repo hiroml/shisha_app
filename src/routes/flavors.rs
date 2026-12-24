@@ -1,19 +1,19 @@
-use crate::access;
+use crate::access::{back_to, IdPath, Viewer};
 use crate::auth::CurrentUser;
+use crate::error::{is_unique_violation, AppError};
 use crate::image_upload::save_uploaded_image;
-use crate::ledger::{self, LedgerOption};
+use crate::ledger::LedgerOption;
 use crate::models::{empty_string_as_none, none_if_empty, remaining_band, FlavorKind};
 use crate::state::AppState;
 use crate::taste_category;
 use askama::Template;
 use askama_web::WebTemplate;
 use axum::extract::{Path, Query, State};
-use axum::response::IntoResponse;
-use axum::response::Redirect;
+use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Form, Router};
 use serde::Deserialize;
-use tower_sessions::Session;
+use sqlx::AssertSqlSafe;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -24,6 +24,7 @@ pub fn router() -> Router<AppState> {
         .route("/flavors/{id}/rating", post(update_rating))
         .route("/flavors/{id}/notes", post(update_notes))
         .route("/flavors/{id}/edit", get(edit_form).post(update_details))
+        .route("/flavors/{id}/delete", post(delete))
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -34,6 +35,7 @@ struct FlavorListItem {
     flavor_kind: String,
     remaining_percent: f64,
     brand_name: String,
+    taste_names: Option<String>,
 }
 
 impl FlavorListItem {
@@ -62,11 +64,36 @@ pub struct FlavorSearchQuery {
     taste_category_id: Option<i64>,
     #[serde(default, deserialize_with = "empty_string_as_none")]
     brand_id: Option<i64>,
-    #[serde(default, deserialize_with = "empty_string_as_none")]
-    user_id: Option<i64>,
-    #[serde(default, deserialize_with = "empty_string_as_none")]
-    ledger_id: Option<i64>,
+    #[serde(default)]
+    sort: String,
+    #[serde(default)]
+    dir: String,
 }
+
+struct SortLink {
+    label: &'static str,
+    href: String,
+    active: bool,
+}
+
+/// 並び順の選択肢（キー、表示名、並べ替えに使う式）。先頭が既定。
+const SORTS: [(&str, &str, &str); 6] = [
+    ("name", "名前", "f.name COLLATE NOCASE"),
+    ("brand", "ブランド", "b.name COLLATE NOCASE"),
+    (
+        "taste",
+        "味の系統",
+        "(SELECT MIN(tc.sort_order * 1000000 + tc.id) FROM flavor_taste_categories ftc
+          JOIN taste_categories tc ON tc.id = ftc.taste_category_id WHERE ftc.flavor_id = f.id)",
+    ),
+    (
+        "kind",
+        "種類",
+        "CASE f.flavor_kind WHEN 'blonde' THEN 1 WHEN 'dark' THEN 2 WHEN 'cigar' THEN 3 ELSE 4 END",
+    ),
+    ("remaining", "残量", "f.remaining_percent"),
+    ("created", "登録日", "f.created_at"),
+];
 
 struct KindOption {
     value: &'static str,
@@ -89,71 +116,69 @@ struct BrandFilterOption {
 #[derive(Template, WebTemplate)]
 #[template(path = "flavors_list.html")]
 struct FlavorsListTemplate {
-    display_name: String,
-    current_user_id: i64,
-    current_user_avatar: Option<String>,
-    current_user_is_admin: bool,
+    viewer: Viewer,
     flavors: Vec<FlavorListItem>,
     q: String,
     kind_options: Vec<KindOption>,
     taste_tag_options: Vec<TasteTagFilterOption>,
     brand_options: Vec<BrandFilterOption>,
-    owner_display_name: Option<String>,
-    target_user_id: i64,
-    target_ledger_id: i64,
+    sort: &'static str,
+    descending: bool,
+    sort_links: Vec<SortLink>,
     ledgers: Vec<LedgerOption>,
-    is_own: bool,
     ledger_switch_redirect: &'static str,
 }
 
-async fn list(
-    current_user: CurrentUser,
+pub(super) async fn list(
+    viewer: Viewer,
     State(state): State<AppState>,
-    session: Session,
     Query(query): Query<FlavorSearchQuery>,
-) -> impl IntoResponse {
-    let target_user_id = query.user_id.unwrap_or(current_user.id);
-    let is_own = target_user_id == current_user.id;
-    if !access::can_view(&session, &state, current_user.id, target_user_id).await {
-        return Redirect::to("/").into_response();
-    }
-    let target_ledger_id =
-        ledger::resolve_target_ledger_id(&session, &state, target_user_id, is_own, query.ledger_id)
-            .await;
-    let ledgers = ledger::ledger_options(&state, target_user_id, target_ledger_id).await;
-
+) -> Result<Response, AppError> {
     let like = format!("%{}%", query.q.trim());
     let kind_filter = query.kind.trim().to_string();
     let q_trim = query.q.trim().to_string();
 
-    let flavors = sqlx::query_as::<_, FlavorListItem>(
-        "SELECT f.id, f.name, f.box_image_path, f.flavor_kind, f.remaining_percent, b.name AS brand_name
+    let (sort, _, column) = SORTS
+        .into_iter()
+        .find(|(key, ..)| *key == query.sort)
+        .unwrap_or(SORTS[0]);
+    let descending = query.dir == "desc";
+    let dir = if descending { "DESC" } else { "ASC" };
+
+    // 埋め込むのは`SORTS`と`dir`の固定文字列だけ。値がないもの（系統なし）は、昇順でも降順でも最後に並べる。
+    let sql = format!(
+        "SELECT f.id, f.name, f.box_image_path, f.flavor_kind, f.remaining_percent, b.name AS brand_name,
+                (SELECT GROUP_CONCAT(name, '・') FROM (
+                   SELECT tc.name FROM flavor_taste_categories ftc
+                   JOIN taste_categories tc ON tc.id = ftc.taste_category_id
+                   WHERE ftc.flavor_id = f.id ORDER BY tc.sort_order, tc.id)) AS taste_names
          FROM flavors f
          JOIN brands b ON b.id = f.brand_id
          WHERE f.ledger_id = ?
-           AND (? = '' OR f.name LIKE ? OR b.name LIKE ? OR f.notes LIKE ? OR f.reading LIKE ? OR b.reading LIKE ?)
+           AND (? = '' OR f.name LIKE ? OR b.name LIKE ? OR (? AND f.notes LIKE ?) OR f.reading LIKE ? OR b.reading LIKE ?)
            AND (? = '' OR f.flavor_kind = ?)
            AND (? IS NULL OR f.brand_id = ?)
            AND (? IS NULL OR EXISTS (
                  SELECT 1 FROM flavor_taste_categories ftc WHERE ftc.flavor_id = f.id AND ftc.taste_category_id = ?))
-         ORDER BY f.name",
-    )
-    .bind(target_ledger_id)
-    .bind(&q_trim)
-    .bind(&like)
-    .bind(&like)
-    .bind(&like)
-    .bind(&like)
-    .bind(&like)
-    .bind(&kind_filter)
-    .bind(&kind_filter)
-    .bind(query.brand_id)
-    .bind(query.brand_id)
-    .bind(query.taste_category_id)
-    .bind(query.taste_category_id)
-    .fetch_all(&state.db)
-    .await
-    .unwrap_or_default();
+         ORDER BY {column} {dir} NULLS LAST, f.name COLLATE NOCASE, f.id"
+    );
+    let flavors = sqlx::query_as::<_, FlavorListItem>(AssertSqlSafe(sql))
+        .bind(viewer.ledger.id)
+        .bind(&q_trim)
+        .bind(&like)
+        .bind(&like)
+        .bind(viewer.logged_in())
+        .bind(&like)
+        .bind(&like)
+        .bind(&like)
+        .bind(&kind_filter)
+        .bind(&kind_filter)
+        .bind(query.brand_id)
+        .bind(query.brand_id)
+        .bind(query.taste_category_id)
+        .bind(query.taste_category_id)
+        .fetch_all(&state.db)
+        .await?;
 
     let kind_options = FlavorKind::all()
         .into_iter()
@@ -164,8 +189,8 @@ async fn list(
         })
         .collect();
 
-    let taste_tag_options = taste_category::list_for_ledger(&state, target_ledger_id)
-        .await
+    let taste_tag_options = taste_category::list_for_ledger(&state, viewer.ledger.id)
+        .await?
         .into_iter()
         .map(|t| TasteTagFilterOption {
             selected: Some(t.id) == query.taste_category_id,
@@ -177,10 +202,9 @@ async fn list(
     let brand_options = sqlx::query_as::<_, BrandRow>(
         "SELECT id, name FROM brands WHERE ledger_id = ? ORDER BY name",
     )
-    .bind(target_ledger_id)
+    .bind(viewer.ledger.id)
     .fetch_all(&state.db)
-    .await
-    .unwrap_or_default()
+    .await?
     .into_iter()
     .map(|b| BrandFilterOption {
         selected: Some(b.id) == query.brand_id,
@@ -189,36 +213,47 @@ async fn list(
     })
     .collect();
 
-    let owner_display_name = if is_own {
-        None
-    } else {
-        sqlx::query_as::<_, (String,)>("SELECT display_name FROM users WHERE id = ?")
-            .bind(target_user_id)
-            .fetch_optional(&state.db)
-            .await
-            .ok()
-            .flatten()
-            .map(|(n,)| n)
-    };
+    let id_text = |id: Option<i64>| id.map(|v| v.to_string()).unwrap_or_default();
+    let base_url = format!(
+        "{}&kind={}&taste_category_id={}&brand_id={}",
+        viewer.filter_url("/flavors", "q", &query.q),
+        urlencoding::encode(&kind_filter),
+        id_text(query.taste_category_id),
+        id_text(query.brand_id),
+    );
+    let sort_links = SORTS
+        .into_iter()
+        .map(|(key, label, _)| {
+            let active = key == sort;
+            // 選択中の項目をもう一度押すと逆順になる。登録日だけは新しい順から始める。
+            let desc = if active {
+                !descending
+            } else {
+                key == "created"
+            };
+            let dir = if desc { "desc" } else { "asc" };
+            SortLink {
+                label,
+                href: format!("{base_url}&sort={key}&dir={dir}"),
+                active,
+            }
+        })
+        .collect();
 
-    FlavorsListTemplate {
-        display_name: current_user.display_name,
-        current_user_id: current_user.id,
-        current_user_avatar: current_user.avatar_image_path.clone(),
-        current_user_is_admin: current_user.is_admin,
+    Ok(FlavorsListTemplate {
+        sort,
+        descending,
+        sort_links,
+        ledgers: viewer.ledgers(&state).await?,
+        viewer,
         flavors,
         q: query.q,
         kind_options,
         taste_tag_options,
         brand_options,
-        owner_display_name,
-        target_user_id,
-        target_ledger_id,
-        ledgers,
-        is_own,
         ledger_switch_redirect: "/flavors",
     }
-    .into_response()
+    .into_response())
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -227,11 +262,11 @@ struct BrandRow {
     name: String,
 }
 
+#[derive(sqlx::FromRow)]
 struct SelectedBrandInfo {
     id: i64,
     name: String,
     logo_image_path: Option<String>,
-    ledger_id: i64,
 }
 
 struct KindFormOption {
@@ -288,27 +323,23 @@ struct FlavorNewTemplate {
     taste_tag_options: Vec<TasteTagOption>,
 }
 
+/// 指定されたブランドの台帳を開く。編集できないブランドなら`None`。
 async fn load_selected_brand(
+    viewer: &mut Viewer,
     state: &AppState,
-    owner_user_id: i64,
     brand_id: Option<i64>,
-) -> Option<SelectedBrandInfo> {
-    let brand_id = brand_id?;
-    sqlx::query_as::<_, (i64, String, Option<String>, i64)>(
-        "SELECT id, name, logo_image_path, ledger_id FROM brands WHERE id = ? AND owner_user_id = ?",
-    )
-    .bind(brand_id)
-    .bind(owner_user_id)
-    .fetch_optional(&state.db)
-    .await
-    .ok()
-    .flatten()
-    .map(|(id, name, logo_image_path, ledger_id)| SelectedBrandInfo {
-        id,
-        name,
-        logo_image_path,
-        ledger_id,
-    })
+) -> Result<Option<SelectedBrandInfo>, sqlx::Error> {
+    const FIND: &str = "SELECT ledger_id FROM brands WHERE id = ?";
+    let Some(brand_id) = brand_id else {
+        return Ok(None);
+    };
+    if !viewer.enter_item(state, FIND, brand_id).await? {
+        return Ok(None);
+    }
+    sqlx::query_as("SELECT id, name, logo_image_path FROM brands WHERE id = ?")
+        .bind(brand_id)
+        .fetch_optional(&state.db)
+        .await
 }
 
 fn kind_form_options(selected_kind: &str) -> Vec<KindFormOption> {
@@ -326,271 +357,231 @@ async fn taste_tag_form_options(
     state: &AppState,
     ledger_id: i64,
     selected_ids: &[i64],
-) -> Vec<TasteTagOption> {
-    taste_category::list_for_ledger(state, ledger_id)
-        .await
+) -> Result<Vec<TasteTagOption>, sqlx::Error> {
+    Ok(taste_category::list_for_ledger(state, ledger_id)
+        .await?
         .into_iter()
         .map(|t| TasteTagOption {
             selected: selected_ids.contains(&t.id),
             value: t.id,
             label: t.name,
         })
-        .collect()
+        .collect())
 }
 
 async fn new_form(
     current_user: CurrentUser,
+    viewer: Viewer,
     State(state): State<AppState>,
-    session: Session,
     Query(query): Query<NewFlavorQuery>,
-) -> impl IntoResponse {
-    let selected_brand = load_selected_brand(&state, current_user.id, query.brand_id).await;
-    let category_ledger_id = match &selected_brand {
-        Some(b) => b.ledger_id,
-        None => ledger::active_ledger_id(&session, &state, current_user.id).await,
+) -> Result<Response, AppError> {
+    let input = FlavorFormInput {
+        brand_id: query.brand_id,
+        ..Default::default()
     };
-    FlavorNewTemplate {
+    render_new(current_user, viewer, &state, input, None).await
+}
+
+async fn render_new(
+    current_user: CurrentUser,
+    mut viewer: Viewer,
+    state: &AppState,
+    input: FlavorFormInput,
+    error: Option<String>,
+) -> Result<Response, AppError> {
+    let selected_brand = load_selected_brand(&mut viewer, state, input.brand_id).await?;
+    Ok(FlavorNewTemplate {
         display_name: current_user.display_name,
         current_user_id: current_user.id,
-        current_user_avatar: current_user.avatar_image_path.clone(),
+        current_user_avatar: current_user.avatar_image_path,
         current_user_is_admin: current_user.is_admin,
-        error: None,
-        name: String::new(),
-        reading: String::new(),
-        new_brand_name: String::new(),
-        capacity_grams: String::new(),
-        selected_brand,
-        kind_options: kind_form_options(""),
-        taste_tag_options: taste_tag_form_options(&state, category_ledger_id, &[]).await,
-    }
-}
-
-async fn flavor_new_error(
-    state: &AppState,
-    current_user: &CurrentUser,
-    session: &Session,
-    input: &FlavorFormInput,
-    message: String,
-) -> axum::response::Response {
-    let selected_brand = load_selected_brand(state, current_user.id, input.brand_id).await;
-    let category_ledger_id = match &selected_brand {
-        Some(b) => b.ledger_id,
-        None => ledger::active_ledger_id(session, state, current_user.id).await,
-    };
-    FlavorNewTemplate {
-        display_name: current_user.display_name.clone(),
-        current_user_id: current_user.id,
-        current_user_avatar: current_user.avatar_image_path.clone(),
-        current_user_is_admin: current_user.is_admin,
-        error: Some(message),
-        name: input.name.clone(),
-        reading: input.reading.clone(),
-        new_brand_name: input.new_brand_name.clone(),
-        capacity_grams: input.capacity_grams.clone(),
+        error,
+        name: input.name,
+        reading: input.reading,
+        new_brand_name: input.new_brand_name,
+        capacity_grams: input.capacity_grams,
         selected_brand,
         kind_options: kind_form_options(&input.flavor_kind),
-        taste_tag_options: taste_tag_form_options(state, category_ledger_id, &input.taste_tags)
-            .await,
+        taste_tag_options: taste_tag_form_options(state, viewer.ledger.id, &input.taste_tags)
+            .await?,
     }
-    .into_response()
+    .into_response())
 }
 
-/// ブランドIDを解決し、そのブランドが属する台帳IDも合わせて返す
-/// （新規フレーバーは選択/新規作成したブランドと同じ台帳に属する）。
-async fn resolve_brand_id(
+/// 入力されたブランドのIDを返し、そのブランドの台帳を開く
+/// （フレーバーは、選択・新規作成したブランドと同じ台帳に属する）。
+async fn resolve_brand(
+    viewer: &mut Viewer,
     state: &AppState,
-    owner_user_id: i64,
-    active_ledger_id: i64,
-    selected_brand_id: Option<i64>,
-    new_brand_name: &str,
-) -> Result<(i64, i64), String> {
-    let new_brand_name = new_brand_name.trim();
-    if !new_brand_name.is_empty() {
-        let result =
-            sqlx::query("INSERT INTO brands (owner_user_id, ledger_id, name) VALUES (?, ?, ?)")
-                .bind(owner_user_id)
-                .bind(active_ledger_id)
-                .bind(new_brand_name)
-                .execute(&state.db)
-                .await;
-        return match result {
-            Ok(res) => {
-                crate::brand_templates::fill_missing_logos(&state.db, &state.upload_dir).await;
-                Ok((res.last_insert_rowid(), active_ledger_id))
-            }
-            Err(_) => {
-                let existing = sqlx::query_as::<_, (i64,)>(
-                    "SELECT id FROM brands WHERE ledger_id = ? AND name = ?",
-                )
-                .bind(active_ledger_id)
-                .bind(new_brand_name)
-                .fetch_optional(&state.db)
-                .await
-                .ok()
-                .flatten();
-                existing
-                    .map(|(id,)| (id, active_ledger_id))
-                    .ok_or_else(|| "ブランドの登録に失敗しました。".to_string())
-            }
-        };
+    input: &FlavorFormInput,
+) -> Result<Result<i64, String>, sqlx::Error> {
+    let name = input.new_brand_name.trim();
+    if name.is_empty() {
+        if input.brand_id.is_none() {
+            let message = "ブランドを選択するか、新しいブランド名を入力してください。";
+            return Ok(Err(message.to_string()));
+        }
+        let brand = load_selected_brand(viewer, state, input.brand_id).await?;
+        return Ok(brand
+            .map(|b| b.id)
+            .ok_or_else(|| "選択したブランドが見つかりません。".to_string()));
     }
 
-    let Some(brand_id) = selected_brand_id else {
-        return Err("ブランドを選択するか、新しいブランド名を入力してください。".to_string());
-    };
-    sqlx::query_as::<_, (i64,)>("SELECT ledger_id FROM brands WHERE id = ? AND owner_user_id = ?")
-        .bind(brand_id)
-        .bind(owner_user_id)
-        .fetch_optional(&state.db)
-        .await
-        .ok()
-        .flatten()
-        .map(|(ledger_id,)| (brand_id, ledger_id))
-        .ok_or_else(|| "選択したブランドが見つかりません。".to_string())
+    let existing: Option<(i64,)> =
+        sqlx::query_as("SELECT id FROM brands WHERE ledger_id = ? AND name = ?")
+            .bind(viewer.ledger.id)
+            .bind(name)
+            .fetch_optional(&state.db)
+            .await?;
+    if let Some((id,)) = existing {
+        return Ok(Ok(id));
+    }
+    let result =
+        sqlx::query("INSERT INTO brands (owner_user_id, ledger_id, name) VALUES (?, ?, ?)")
+            .bind(viewer.ledger.owner_user_id)
+            .bind(viewer.ledger.id)
+            .bind(name)
+            .execute(&state.db)
+            .await;
+    match result {
+        Ok(res) => {
+            crate::brand_templates::fill_missing_logos(&state.db, &state.upload_dir).await;
+            Ok(Ok(res.last_insert_rowid()))
+        }
+        Err(e) if is_unique_violation(&e) => Ok(Err(
+            "そのブランドは、同じ持ち主の別の台帳に登録されています。".to_string(),
+        )),
+        Err(e) => Err(e),
+    }
+}
+
+/// 味の系統を付け直す。別の台帳の系統は無視する。
+async fn save_taste_tags(
+    db: &mut sqlx::SqliteConnection,
+    flavor_id: i64,
+    tags: &[i64],
+) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM flavor_taste_categories WHERE flavor_id = ?")
+        .bind(flavor_id)
+        .execute(&mut *db)
+        .await?;
+    for tag_id in tags {
+        sqlx::query(
+            "INSERT OR IGNORE INTO flavor_taste_categories (flavor_id, taste_category_id)
+             SELECT f.id, t.id FROM flavors f JOIN taste_categories t ON t.ledger_id = f.ledger_id
+             WHERE f.id = ? AND t.id = ?",
+        )
+        .bind(flavor_id)
+        .bind(tag_id)
+        .execute(&mut *db)
+        .await?;
+    }
+    Ok(())
+}
+
+const SAME_NAME: &str = "そのブランドに同名のフレーバーが既に登録されています。";
+const BAD_CAPACITY: &str = "内容量は0より大きい数字で入力してください。";
+
+/// 登録・編集フォームの中身。
+#[derive(Default)]
+struct FlavorForm {
+    input: FlavorFormInput,
+    image_path: Option<String>,
+    remove_image: bool,
+    upload_error: Option<String>,
+}
+
+async fn read_form(mut multipart: axum::extract::Multipart, upload_dir: &str) -> FlavorForm {
+    let mut form = FlavorForm::default();
+    let input = &mut form.input;
+    while let Ok(Some(field)) = multipart.next_field().await {
+        let name = field.name().unwrap_or_default().to_string();
+        if name == "box_image" {
+            match save_uploaded_image(field, upload_dir, "flavors").await {
+                Ok(uploaded) => form.image_path = uploaded.map(|u| u.relative_path),
+                Err(e) => form.upload_error = Some(e),
+            }
+            continue;
+        }
+        let text = field.text().await.unwrap_or_default().trim().to_string();
+        match name.as_str() {
+            "name" => input.name = text,
+            "reading" => input.reading = text,
+            "brand_id" => input.brand_id = text.parse().ok(),
+            "new_brand_name" => input.new_brand_name = text,
+            "capacity_grams" => input.capacity_grams = text,
+            "flavor_kind" => input.flavor_kind = text,
+            "taste_tags" => input.taste_tags.extend(text.parse::<i64>()),
+            "remove_image" => form.remove_image = true,
+            _ => {}
+        }
+    }
+    form
+}
+
+/// 入力の誤りを調べ、問題がなければ種類と内容量を返す。
+fn validate(form: &FlavorForm) -> Result<(FlavorKind, Option<f64>), String> {
+    if form.input.name.is_empty() {
+        return Err("フレーバー名を入力してください。".to_string());
+    }
+    let kind = FlavorKind::from_str_opt(&form.input.flavor_kind)
+        .ok_or_else(|| "種類を選択してください。".to_string())?;
+    let capacity = parse_capacity(&form.input.capacity_grams);
+    if capacity.is_none() && !form.input.capacity_grams.is_empty() {
+        return Err(BAD_CAPACITY.to_string());
+    }
+    match &form.upload_error {
+        Some(e) => Err(e.clone()),
+        None => Ok((kind, capacity)),
+    }
 }
 
 async fn create(
     current_user: CurrentUser,
+    mut viewer: Viewer,
     State(state): State<AppState>,
-    session: Session,
-    mut multipart: axum::extract::Multipart,
-) -> axum::response::Response {
-    let ledger_id = ledger::active_ledger_id(&session, &state, current_user.id).await;
-    let mut input = FlavorFormInput::default();
-    let mut box_image_path: Option<String> = None;
-    let mut upload_error: Option<String> = None;
-
-    loop {
-        let field = match multipart.next_field().await {
-            Ok(Some(f)) => f,
-            Ok(None) => break,
-            Err(_) => break,
-        };
-        match field.name().map(|s| s.to_string()).as_deref() {
-            Some("name") => input.name = field.text().await.unwrap_or_default(),
-            Some("brand_id") => {
-                input.brand_id = field.text().await.unwrap_or_default().parse().ok();
-            }
-            Some("reading") => input.reading = field.text().await.unwrap_or_default(),
-            Some("capacity_grams") => input.capacity_grams = field.text().await.unwrap_or_default(),
-            Some("new_brand_name") => input.new_brand_name = field.text().await.unwrap_or_default(),
-            Some("flavor_kind") => input.flavor_kind = field.text().await.unwrap_or_default(),
-            Some("taste_tags") => {
-                if let Ok(text) = field.text().await {
-                    if let Ok(id) = text.parse() {
-                        input.taste_tags.push(id);
-                    }
-                }
-            }
-            Some("box_image") => {
-                match save_uploaded_image(field, &state.upload_dir, "flavors").await {
-                    Ok(Some(uploaded)) => box_image_path = Some(uploaded.relative_path),
-                    Ok(None) => {}
-                    Err(e) => upload_error = Some(e),
-                }
-            }
-            _ => {}
-        }
-    }
-
-    input.name = input.name.trim().to_string();
-    if input.name.is_empty() {
-        return flavor_new_error(
-            &state,
-            &current_user,
-            &session,
-            &input,
-            "フレーバー名を入力してください。".to_string(),
-        )
-        .await;
-    }
-    let Some(kind) = FlavorKind::from_str_opt(&input.flavor_kind) else {
-        return flavor_new_error(
-            &state,
-            &current_user,
-            &session,
-            &input,
-            "種類を選択してください。".to_string(),
-        )
-        .await;
+    multipart: axum::extract::Multipart,
+) -> Result<Response, AppError> {
+    let form = read_form(multipart, &state.upload_dir).await;
+    let (kind, capacity) = match validate(&form) {
+        Ok(values) => values,
+        Err(e) => return render_new(current_user, viewer, &state, form.input, Some(e)).await,
     };
-    let capacity_grams = parse_capacity(&input.capacity_grams);
-    if capacity_grams.is_none() && !input.capacity_grams.trim().is_empty() {
-        return flavor_new_error(
-            &state,
-            &current_user,
-            &session,
-            &input,
-            "内容量は0より大きい数字で入力してください。".to_string(),
-        )
-        .await;
-    }
-    if let Some(e) = upload_error {
-        return flavor_new_error(&state, &current_user, &session, &input, e).await;
-    }
-
-    let (resolved_brand_id, resolved_ledger_id) = match resolve_brand_id(
-        &state,
-        current_user.id,
-        ledger_id,
-        input.brand_id,
-        &input.new_brand_name,
-    )
-    .await
-    {
-        Ok(ids) => ids,
-        Err(e) => return flavor_new_error(&state, &current_user, &session, &input, e).await,
+    let brand_id = match resolve_brand(&mut viewer, &state, &form.input).await? {
+        Ok(id) => id,
+        Err(e) => return render_new(current_user, viewer, &state, form.input, Some(e)).await,
     };
 
-    let reading_opt = none_if_empty(&input.reading);
-
+    let mut tx = state.db.begin().await?;
     let result = sqlx::query(
         "INSERT INTO flavors (owner_user_id, ledger_id, brand_id, name, box_image_path, flavor_kind, reading, capacity_grams) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     )
-    .bind(current_user.id)
-    .bind(resolved_ledger_id)
-    .bind(resolved_brand_id)
-    .bind(&input.name)
-    .bind(&box_image_path)
+    .bind(viewer.ledger.owner_user_id)
+    .bind(viewer.ledger.id)
+    .bind(brand_id)
+    .bind(&form.input.name)
+    .bind(&form.image_path)
     .bind(kind.as_str())
-    .bind(&reading_opt)
-    .bind(capacity_grams)
-    .execute(&state.db)
+    .bind(none_if_empty(&form.input.reading))
+    .bind(capacity)
+    .execute(&mut *tx)
     .await;
-
     let flavor_id = match result {
-        Ok(res) => res.last_insert_rowid(),
-        Err(_) => {
-            return flavor_new_error(
-                &state,
-                &current_user,
-                &session,
-                &input,
-                "そのブランドに同名のフレーバーが既に登録されています。".to_string(),
-            )
-            .await
+        Err(e) if is_unique_violation(&e) => {
+            drop(tx);
+            let error = Some(SAME_NAME.to_string());
+            return render_new(current_user, viewer, &state, form.input, error).await;
         }
+        result => result?.last_insert_rowid(),
     };
-
-    for tag_id in input.taste_tags {
-        let _ = sqlx::query(
-            "INSERT INTO flavor_taste_categories (flavor_id, taste_category_id)
-             SELECT ?, id FROM taste_categories WHERE id = ? AND ledger_id = ?",
-        )
-        .bind(flavor_id)
-        .bind(tag_id)
-        .bind(resolved_ledger_id)
-        .execute(&state.db)
-        .await;
-    }
-
-    Redirect::to(&format!("/flavors/{flavor_id}")).into_response()
+    save_taste_tags(&mut tx, flavor_id, &form.input.taste_tags).await?;
+    tx.commit().await?;
+    Ok(Redirect::to(&format!("/flavors/{flavor_id}")).into_response())
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 struct FlavorDetailRow {
     id: i64,
-    owner_user_id: i64,
     brand_id: i64,
     name: String,
     box_image_path: Option<String>,
@@ -621,13 +612,9 @@ struct MixUsage {
 #[derive(Template, WebTemplate)]
 #[template(path = "flavor_show.html")]
 struct FlavorShowTemplate {
-    display_name: String,
-    current_user_id: i64,
-    current_user_avatar: Option<String>,
-    current_user_is_admin: bool,
+    viewer: Viewer,
     id: i64,
     name: String,
-    owner_user_id: i64,
     brand_id: i64,
     brand_name: String,
     box_image_path: Option<String>,
@@ -643,7 +630,6 @@ struct FlavorShowTemplate {
     notes: String,
     taste_tag_labels: Vec<String>,
     mixes: Vec<MixUsage>,
-    is_owner: bool,
     capacity_grams_rounded: Option<i64>,
     remaining_grams_rounded: i64,
     tab_info: bool,
@@ -652,40 +638,29 @@ struct FlavorShowTemplate {
     active_tab_index: i32,
 }
 
-async fn show(
-    current_user: CurrentUser,
+const FIND_LEDGER: &str = "SELECT ledger_id FROM flavors WHERE id = ?";
+
+pub(super) async fn show(
+    mut viewer: Viewer,
     State(state): State<AppState>,
-    session: Session,
-    Path(id): Path<i64>,
+    Path(IdPath { id }): Path<IdPath>,
     Query(query): Query<ShowQuery>,
-) -> impl IntoResponse {
+) -> Result<Response, AppError> {
+    if !viewer.enter_item(&state, FIND_LEDGER, id).await? {
+        return Ok(back_to(&viewer, "/flavors"));
+    }
     let flavor = sqlx::query_as::<_, FlavorDetailRow>(
-        "SELECT id, owner_user_id, brand_id, name, box_image_path, flavor_kind, remaining_percent, notes, reading, capacity_grams
+        "SELECT id, brand_id, name, box_image_path, flavor_kind, remaining_percent, notes, reading, capacity_grams
          FROM flavors WHERE id = ?",
     )
     .bind(id)
-    .fetch_optional(&state.db)
-    .await
-    .ok()
-    .flatten();
+    .fetch_one(&state.db)
+    .await?;
 
-    let Some(flavor) = flavor else {
-        return Redirect::to("/flavors").into_response();
-    };
-
-    let is_owner = flavor.owner_user_id == current_user.id;
-    if !access::can_view(&session, &state, current_user.id, flavor.owner_user_id).await {
-        return Redirect::to("/flavors").into_response();
-    }
-
-    let brand_name = sqlx::query_as::<_, (String,)>("SELECT name FROM brands WHERE id = ?")
+    let (brand_name,) = sqlx::query_as::<_, (String,)>("SELECT name FROM brands WHERE id = ?")
         .bind(flavor.brand_id)
-        .fetch_optional(&state.db)
-        .await
-        .ok()
-        .flatten()
-        .map(|(n,)| n)
-        .unwrap_or_default();
+        .fetch_one(&state.db)
+        .await?;
 
     let taste_tag_labels: Vec<String> = sqlx::query_as::<_, (String,)>(
         "SELECT tc.name FROM flavor_taste_categories ftc
@@ -694,8 +669,7 @@ async fn show(
     )
     .bind(id)
     .fetch_all(&state.db)
-    .await
-    .unwrap_or_default()
+    .await?
     .into_iter()
     .map(|(n,)| n)
     .collect();
@@ -704,18 +678,15 @@ async fn show(
         sqlx::query_as("SELECT AVG(rating), COUNT(*) FROM flavor_ratings WHERE flavor_id = ?")
             .bind(id)
             .fetch_one(&state.db)
-            .await
-            .unwrap_or((None, 0));
+            .await?;
 
     let your_rating: Option<i64> = sqlx::query_as::<_, (i64,)>(
         "SELECT rating FROM flavor_ratings WHERE flavor_id = ? AND user_id = ?",
     )
     .bind(id)
-    .bind(current_user.id)
+    .bind(viewer.user_id())
     .fetch_optional(&state.db)
-    .await
-    .ok()
-    .flatten()
+    .await?
     .map(|(r,)| r);
 
     let avg_rounded = avg_rating.map(|v| v.round() as i64).unwrap_or(0);
@@ -733,13 +704,12 @@ async fn show(
     let mixes = sqlx::query_as::<_, MixUsage>(
         "SELECT m.id, m.name, mf.ratio_percent
          FROM mix_flavors mf JOIN mixes m ON m.id = mf.mix_id
-         WHERE mf.flavor_id = ? AND (m.is_public = 1 OR m.owner_user_id = ?) ORDER BY m.name",
+         WHERE mf.flavor_id = ? AND (m.is_public = 1 OR ?) ORDER BY m.name",
     )
     .bind(id)
-    .bind(current_user.id)
+    .bind(viewer.can_edit())
     .fetch_all(&state.db)
-    .await
-    .unwrap_or_default();
+    .await?;
 
     let tab = query.tab;
     let active_tab_index = match tab.as_str() {
@@ -754,14 +724,10 @@ async fn show(
         .map(|c| (c * flavor.remaining_percent / 100.0).round() as i64)
         .unwrap_or(0);
 
-    FlavorShowTemplate {
-        display_name: current_user.display_name,
-        current_user_id: current_user.id,
-        current_user_avatar: current_user.avatar_image_path.clone(),
-        current_user_is_admin: current_user.is_admin,
+    Ok(FlavorShowTemplate {
+        viewer,
         id: flavor.id,
         name: flavor.name,
-        owner_user_id: flavor.owner_user_id,
         brand_id: flavor.brand_id,
         brand_name,
         box_image_path: flavor.box_image_path,
@@ -779,7 +745,6 @@ async fn show(
         notes: flavor.notes.unwrap_or_default(),
         taste_tag_labels,
         mixes,
-        is_owner,
         capacity_grams_rounded,
         remaining_grams_rounded,
         tab_info: tab == "info",
@@ -787,18 +752,7 @@ async fn show(
         tab_mix: tab == "mix",
         active_tab_index,
     }
-    .into_response()
-}
-
-async fn ensure_owner(state: &AppState, id: i64, owner_user_id: i64) -> bool {
-    sqlx::query_as::<_, (i64,)>("SELECT owner_user_id FROM flavors WHERE id = ?")
-        .bind(id)
-        .fetch_optional(&state.db)
-        .await
-        .ok()
-        .flatten()
-        .map(|(o,)| o == owner_user_id)
-        .unwrap_or(false)
+    .into_response())
 }
 
 #[derive(Deserialize)]
@@ -807,22 +761,23 @@ pub struct RemainingForm {
 }
 
 async fn update_remaining(
-    current_user: CurrentUser,
+    mut viewer: Viewer,
     State(state): State<AppState>,
     Path(id): Path<i64>,
     Form(form): Form<RemainingForm>,
-) -> impl IntoResponse {
-    if !ensure_owner(&state, id, current_user.id).await || !(0.0..=100.0).contains(&form.percent) {
-        return Redirect::to("/flavors");
+) -> Result<Response, AppError> {
+    if !viewer.enter_item(&state, FIND_LEDGER, id).await? || !(0.0..=100.0).contains(&form.percent)
+    {
+        return Ok(back_to(&viewer, "/flavors"));
     }
-    let _ = sqlx::query(
+    sqlx::query(
         "UPDATE flavors SET remaining_percent = ?, updated_at = datetime('now') WHERE id = ?",
     )
     .bind(form.percent)
     .bind(id)
     .execute(&state.db)
-    .await;
-    Redirect::to(&format!("/flavors/{id}?tab=info"))
+    .await?;
+    Ok(Redirect::to(&format!("/flavors/{id}?tab=info")).into_response())
 }
 
 #[derive(Deserialize)]
@@ -830,38 +785,29 @@ pub struct RatingForm {
     rating: i64,
 }
 
-async fn update_rating(
-    current_user: CurrentUser,
+pub(super) async fn update_rating(
+    user: CurrentUser,
+    mut viewer: Viewer,
     State(state): State<AppState>,
-    session: Session,
-    Path(id): Path<i64>,
+    Path(IdPath { id }): Path<IdPath>,
     Form(form): Form<RatingForm>,
-) -> impl IntoResponse {
-    if !(1..=5).contains(&form.rating) {
-        return Redirect::to(&format!("/flavors/{id}?tab=rating"));
+) -> Result<Response, AppError> {
+    if !viewer.enter_item(&state, FIND_LEDGER, id).await? {
+        return Ok(back_to(&viewer, "/flavors"));
     }
-    let owner = sqlx::query_as::<_, (i64,)>("SELECT owner_user_id FROM flavors WHERE id = ?")
+    if (1..=5).contains(&form.rating) {
+        sqlx::query(
+            "INSERT INTO flavor_ratings (flavor_id, user_id, rating) VALUES (?, ?, ?)
+             ON CONFLICT(flavor_id, user_id) DO UPDATE SET rating = excluded.rating, updated_at = datetime('now')",
+        )
         .bind(id)
-        .fetch_optional(&state.db)
-        .await
-        .ok()
-        .flatten();
-    let Some((owner_id,)) = owner else {
-        return Redirect::to("/flavors");
-    };
-    if !access::can_view(&session, &state, current_user.id, owner_id).await {
-        return Redirect::to("/flavors");
+        .bind(user.id)
+        .bind(form.rating)
+        .execute(&state.db)
+        .await?;
     }
-    let _ = sqlx::query(
-        "INSERT INTO flavor_ratings (flavor_id, user_id, rating) VALUES (?, ?, ?)
-         ON CONFLICT(flavor_id, user_id) DO UPDATE SET rating = excluded.rating, updated_at = datetime('now')",
-    )
-    .bind(id)
-    .bind(current_user.id)
-    .bind(form.rating)
-    .execute(&state.db)
-    .await;
-    Redirect::to(&format!("/flavors/{id}?tab=rating"))
+    let url = format!("{}/flavors/{id}?tab=rating", viewer.base());
+    Ok(Redirect::to(&url).into_response())
 }
 
 #[derive(Deserialize)]
@@ -870,32 +816,26 @@ pub struct NotesForm {
 }
 
 async fn update_notes(
-    current_user: CurrentUser,
+    mut viewer: Viewer,
     State(state): State<AppState>,
     Path(id): Path<i64>,
     Form(form): Form<NotesForm>,
-) -> impl IntoResponse {
-    if !ensure_owner(&state, id, current_user.id).await {
-        return Redirect::to("/flavors");
+) -> Result<Response, AppError> {
+    if !viewer.enter_item(&state, FIND_LEDGER, id).await? {
+        return Ok(back_to(&viewer, "/flavors"));
     }
-    let _ = sqlx::query("UPDATE flavors SET notes = ?, updated_at = datetime('now') WHERE id = ?")
+    sqlx::query("UPDATE flavors SET notes = ?, updated_at = datetime('now') WHERE id = ?")
         .bind(form.notes)
         .bind(id)
         .execute(&state.db)
-        .await;
-    Redirect::to(&format!("/flavors/{id}?tab=rating"))
+        .await?;
+    Ok(Redirect::to(&format!("/flavors/{id}?tab=rating")).into_response())
 }
 
-#[derive(Debug, Clone, sqlx::FromRow)]
-struct FlavorEditRow {
+#[derive(sqlx::FromRow)]
+struct MixLink {
     id: i64,
-    owner_user_id: i64,
     name: String,
-    box_image_path: Option<String>,
-    reading: Option<String>,
-    flavor_kind: String,
-    ledger_id: i64,
-    capacity_grams: Option<f64>,
 }
 
 #[derive(Template, WebTemplate)]
@@ -905,161 +845,160 @@ struct FlavorEditTemplate {
     current_user_id: i64,
     current_user_avatar: Option<String>,
     current_user_is_admin: bool,
+    error: Option<String>,
     id: i64,
     name: String,
     box_image_path: Option<String>,
-    reading: Option<String>,
-    capacity_grams: Option<f64>,
+    reading: String,
+    capacity_grams: String,
     kind_options: Vec<KindFormOption>,
     taste_tag_options: Vec<TasteTagOption>,
+    /// このフレーバーを使うミックス。残っている間は削除できない。
+    used_in: Vec<MixLink>,
 }
 
 async fn edit_form(
     current_user: CurrentUser,
+    mut viewer: Viewer,
     State(state): State<AppState>,
     Path(id): Path<i64>,
-) -> impl IntoResponse {
-    let flavor = sqlx::query_as::<_, FlavorEditRow>(
-        "SELECT id, owner_user_id, name, box_image_path, reading, flavor_kind, ledger_id, capacity_grams FROM flavors WHERE id = ?",
-    )
-    .bind(id)
-    .fetch_optional(&state.db)
-    .await
-    .ok()
-    .flatten();
-
-    let Some(flavor) = flavor else {
-        return Redirect::to("/flavors").into_response();
-    };
-    if flavor.owner_user_id != current_user.id {
-        return Redirect::to(&format!("/flavors/{id}")).into_response();
+) -> Result<Response, AppError> {
+    if !viewer.enter_item(&state, FIND_LEDGER, id).await? {
+        return Ok(back_to(&viewer, "/flavors"));
     }
-
-    let selected_tags: Vec<i64> = sqlx::query_as::<_, (i64,)>(
+    let (name, reading, flavor_kind, capacity): (String, Option<String>, String, Option<f64>) =
+        sqlx::query_as(
+            "SELECT name, reading, flavor_kind, capacity_grams FROM flavors WHERE id = ?",
+        )
+        .bind(id)
+        .fetch_one(&state.db)
+        .await?;
+    let taste_tags = sqlx::query_as::<_, (i64,)>(
         "SELECT taste_category_id FROM flavor_taste_categories WHERE flavor_id = ?",
     )
     .bind(id)
     .fetch_all(&state.db)
-    .await
-    .unwrap_or_default()
+    .await?
     .into_iter()
     .map(|(t,)| t)
     .collect();
+    let input = FlavorFormInput {
+        name,
+        reading: reading.unwrap_or_default(),
+        capacity_grams: capacity.map(|c| c.to_string()).unwrap_or_default(),
+        flavor_kind,
+        taste_tags,
+        ..Default::default()
+    };
+    render_edit(current_user, viewer, &state, id, input, None).await
+}
 
-    FlavorEditTemplate {
+async fn render_edit(
+    current_user: CurrentUser,
+    viewer: Viewer,
+    state: &AppState,
+    id: i64,
+    input: FlavorFormInput,
+    error: Option<String>,
+) -> Result<Response, AppError> {
+    let (box_image_path,): (Option<String>,) =
+        sqlx::query_as("SELECT box_image_path FROM flavors WHERE id = ?")
+            .bind(id)
+            .fetch_one(&state.db)
+            .await?;
+    let used_in = sqlx::query_as(
+        "SELECT m.id, m.name FROM mix_flavors mf JOIN mixes m ON m.id = mf.mix_id
+         WHERE mf.flavor_id = ? ORDER BY m.name",
+    )
+    .bind(id)
+    .fetch_all(&state.db)
+    .await?;
+    Ok(FlavorEditTemplate {
         display_name: current_user.display_name,
         current_user_id: current_user.id,
-        current_user_avatar: current_user.avatar_image_path.clone(),
+        current_user_avatar: current_user.avatar_image_path,
         current_user_is_admin: current_user.is_admin,
-        id: flavor.id,
-        name: flavor.name,
-        box_image_path: flavor.box_image_path,
-        reading: flavor.reading,
-        capacity_grams: flavor.capacity_grams,
-        kind_options: kind_form_options(&flavor.flavor_kind),
-        taste_tag_options: taste_tag_form_options(&state, flavor.ledger_id, &selected_tags).await,
+        error,
+        id,
+        name: input.name,
+        box_image_path,
+        reading: input.reading,
+        capacity_grams: input.capacity_grams,
+        kind_options: kind_form_options(&input.flavor_kind),
+        taste_tag_options: taste_tag_form_options(state, viewer.ledger.id, &input.taste_tags)
+            .await?,
+        used_in,
     }
-    .into_response()
+    .into_response())
 }
 
 async fn update_details(
     current_user: CurrentUser,
+    mut viewer: Viewer,
     State(state): State<AppState>,
     Path(id): Path<i64>,
-    mut multipart: axum::extract::Multipart,
-) -> impl IntoResponse {
-    if !ensure_owner(&state, id, current_user.id).await {
-        return Redirect::to("/flavors");
+    multipart: axum::extract::Multipart,
+) -> Result<Response, AppError> {
+    if !viewer.enter_item(&state, FIND_LEDGER, id).await? {
+        return Ok(back_to(&viewer, "/flavors"));
     }
+    let form = read_form(multipart, &state.upload_dir).await;
+    let (kind, capacity) = match validate(&form) {
+        Ok(values) => values,
+        Err(e) => return render_edit(current_user, viewer, &state, id, form.input, Some(e)).await,
+    };
 
-    let mut name = String::new();
-    let mut reading = String::new();
-    let mut flavor_kind = String::new();
-    let mut capacity_grams = String::new();
-    let mut taste_tags: Vec<i64> = Vec::new();
-    let mut remove_image = false;
-    let mut new_image_path: Option<String> = None;
-
-    loop {
-        let field = match multipart.next_field().await {
-            Ok(Some(f)) => f,
-            Ok(None) => break,
-            Err(_) => break,
-        };
-        match field.name() {
-            Some("name") => name = field.text().await.unwrap_or_default(),
-            Some("reading") => reading = field.text().await.unwrap_or_default(),
-            Some("flavor_kind") => flavor_kind = field.text().await.unwrap_or_default(),
-            Some("capacity_grams") => capacity_grams = field.text().await.unwrap_or_default(),
-            Some("taste_tags") => {
-                if let Ok(text) = field.text().await {
-                    if let Ok(tag_id) = text.parse() {
-                        taste_tags.push(tag_id);
-                    }
-                }
-            }
-            Some("remove_image") => remove_image = true,
-            Some("box_image") => {
-                match save_uploaded_image(field, &state.upload_dir, "flavors").await {
-                    Ok(Some(uploaded)) => new_image_path = Some(uploaded.relative_path),
-                    Ok(None) => {}
-                    Err(e) => tracing::warn!("flavor image update failed: {e}"),
-                }
-            }
-            _ => {}
+    let mut tx = state.db.begin().await?;
+    let result = sqlx::query(
+        "UPDATE flavors SET name = ?1, reading = ?2, flavor_kind = ?3, capacity_grams = ?4,
+                box_image_path = CASE WHEN ?5 THEN ?6 ELSE box_image_path END,
+                updated_at = datetime('now')
+         WHERE id = ?7",
+    )
+    .bind(&form.input.name)
+    .bind(none_if_empty(&form.input.reading))
+    .bind(kind.as_str())
+    .bind(capacity)
+    .bind(form.image_path.is_some() || form.remove_image)
+    .bind(&form.image_path)
+    .bind(id)
+    .execute(&mut *tx)
+    .await;
+    match result {
+        Err(e) if is_unique_violation(&e) => {
+            drop(tx);
+            let error = Some(SAME_NAME.to_string());
+            return render_edit(current_user, viewer, &state, id, form.input, error).await;
         }
+        result => result?,
+    };
+    save_taste_tags(&mut tx, id, &form.input.taste_tags).await?;
+    tx.commit().await?;
+    Ok(Redirect::to(&format!("/flavors/{id}?tab=info")).into_response())
+}
+
+/// ミックスで使っているフレーバーは削除しない（レシピと「作った日」の記録が壊れるため）。
+async fn delete(
+    mut viewer: Viewer,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Response, AppError> {
+    if !viewer.enter_item(&state, FIND_LEDGER, id).await? {
+        return Ok(back_to(&viewer, "/flavors"));
     }
-
-    if new_image_path.is_some() || remove_image {
-        let _ = sqlx::query(
-            "UPDATE flavors SET box_image_path = ?, updated_at = datetime('now') WHERE id = ?",
-        )
-        .bind(&new_image_path)
-        .bind(id)
-        .execute(&state.db)
-        .await;
+    let mut tx = state.db.begin().await?;
+    save_taste_tags(&mut tx, id, &[]).await?;
+    let deleted = sqlx::query(
+        "DELETE FROM flavors WHERE id = ?1
+           AND NOT EXISTS (SELECT 1 FROM mix_flavors WHERE flavor_id = ?1)",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    if deleted.rows_affected() == 0 {
+        // 使っているミックスの一覧が出る編集画面へ戻す。
+        return Ok(Redirect::to(&format!("/flavors/{id}/edit#delete")).into_response());
     }
-
-    let name_trimmed = name.trim();
-    if !name_trimmed.is_empty() {
-        if let Some(kind) = FlavorKind::from_str_opt(flavor_kind.trim()) {
-            let capacity_grams_opt = parse_capacity(&capacity_grams);
-            let _ = sqlx::query(
-                "UPDATE flavors SET name = ?, reading = ?, flavor_kind = ?, capacity_grams = ?, updated_at = datetime('now') WHERE id = ?",
-            )
-            .bind(name_trimmed)
-            .bind(none_if_empty(&reading))
-            .bind(kind.as_str())
-            .bind(capacity_grams_opt)
-            .bind(id)
-            .execute(&state.db)
-            .await;
-
-            let flavor_ledger_id: i64 =
-                sqlx::query_as::<_, (i64,)>("SELECT ledger_id FROM flavors WHERE id = ?")
-                    .bind(id)
-                    .fetch_one(&state.db)
-                    .await
-                    .map(|(l,)| l)
-                    .unwrap_or(0);
-
-            let _ = sqlx::query("DELETE FROM flavor_taste_categories WHERE flavor_id = ?")
-                .bind(id)
-                .execute(&state.db)
-                .await;
-            for tag_id in &taste_tags {
-                let _ = sqlx::query(
-                    "INSERT INTO flavor_taste_categories (flavor_id, taste_category_id)
-                     SELECT ?, id FROM taste_categories WHERE id = ? AND ledger_id = ?",
-                )
-                .bind(id)
-                .bind(tag_id)
-                .bind(flavor_ledger_id)
-                .execute(&state.db)
-                .await;
-            }
-        }
-    }
-
-    Redirect::to(&format!("/flavors/{id}?tab=info"))
+    tx.commit().await?;
+    Ok(Redirect::to("/flavors").into_response())
 }

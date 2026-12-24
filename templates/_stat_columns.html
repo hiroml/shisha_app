@@ -1,0 +1,9 @@
+<div class="column-chart">
+  {% for c in columns %}
+  <div class="column" title="{{ c.month }}: {{ c.count }}">
+    <span class="column-value">{% if c.count > 0 %}{{ c.count }}{% endif %}</span>
+    <span class="column-track"><span class="column-fill" style="height: {{ c.height }}%"></span></span>
+    <span class="column-label">{{ c.label }}</span>
+  </div>
+  {% endfor %}
+</div>
