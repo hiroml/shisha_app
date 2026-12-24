@@ -16,6 +16,7 @@
       <div class="mix-picker">
         <h3>1. フレーバーを選ぶ</h3>
         <input type="search" class="text-input" data-mix-search placeholder="ブランド名・フレーバー名で絞り込み" aria-label="フレーバーを絞り込み">
+        <p class="result-count" data-mix-count role="status"></p>
         {% for g in groups %}
         <details class="mix-brand" data-mix-brand="{{ g.name }}" {% if groups.len() == 1 %}open{% endif %}>
           <summary>{{ g.name }} <span class="card-meta">{{ g.flavors.len() }}種類</span></summary>

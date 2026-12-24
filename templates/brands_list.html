@@ -32,6 +32,7 @@
     </label>
     <button class="button" type="submit">検索</button>
   </form>
+  <p class="result-count" role="status">登録済みのブランド: {{ brands.len() }}件{% if is_own %} / 未登録の有名ブランド: {{ template_count }}件{% endif %}</p>
   <div class="card-grid">
     {% if pick_for == "flavor" %}
     <a class="card" href="/flavors/new">

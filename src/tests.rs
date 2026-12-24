@@ -368,3 +368,29 @@ async fn empty_filters_do_not_break_lists() {
         assert_eq!(app.get(&owner, uri).await.status, StatusCode::OK, "{uri}");
     }
 }
+
+#[tokio::test]
+async fn lists_show_the_number_of_matches() {
+    let app = App::new().await;
+    let owner = app.register("owner").await;
+    app.seed_mix(&owner).await;
+    for (uri, expected) in [
+        ("/flavors", "該当するフレーバー: 2件"),
+        ("/flavors?q=Mint", "該当するフレーバー: 1件"),
+        ("/flavors?q=zzz", "該当するフレーバー: 0件"),
+        ("/inventory?q=Grape", "該当するフレーバー: 1件"),
+        ("/mixes?q=Night", "該当するミックス: 1件"),
+        ("/mixes?q=zzz", "該当するミックス: 0件"),
+        (
+            "/brands",
+            "登録済みのブランド: 1件 / 未登録の有名ブランド: 27件",
+        ),
+        (
+            "/brands?q=Fakher",
+            "登録済みのブランド: 0件 / 未登録の有名ブランド: 1件",
+        ),
+    ] {
+        let page = app.get(&owner, uri).await.body;
+        assert!(page.contains(expected), "{uri}");
+    }
+}

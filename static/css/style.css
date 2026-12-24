@@ -435,6 +435,14 @@ main {
   background: var(--card-bg);
   color: var(--fg);
 }
+.result-count {
+  margin: 0 0 0.75rem;
+  font-size: 0.9rem;
+  color: var(--fg-muted);
+}
+.result-count:empty {
+  display: none;
+}
 .star-rating {
   display: flex;
   gap: 0.3rem;

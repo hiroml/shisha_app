@@ -7,6 +7,7 @@
   const empty = form.querySelector("[data-mix-empty]");
   const even = form.querySelector("[data-mix-even]");
   const search = form.querySelector("[data-mix-search]");
+  const count = form.querySelector("[data-mix-count]");
   const template = document.getElementById("mix-row-template");
   const options = Array.from(form.querySelectorAll(".mix-option"));
   const allRows = () => Array.from(rows.children);
@@ -103,6 +104,7 @@
 
   search.addEventListener("input", () => {
     const q = search.value.trim().toLowerCase();
+    let found = 0;
     form.querySelectorAll(".mix-brand").forEach((group) => {
       const brandHit = group.dataset.mixBrand.toLowerCase().includes(q);
       let hits = 0;
@@ -111,9 +113,11 @@
         o.hidden = !hit;
         if (hit) hits += 1;
       });
+      found += hits;
       group.hidden = hits === 0;
       if (q) group.open = hits > 0;
     });
+    count.textContent = q ? "該当するフレーバー: " + found + "件" : "";
   });
   // 絞り込み欄や数値欄でEnterを押したときに、入力途中のまま送信されるのを防ぐ。
   form.addEventListener("keydown", (event) => {

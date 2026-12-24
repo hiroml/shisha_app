@@ -55,6 +55,7 @@ struct BrandsListTemplate {
     target_ledger_id: i64,
     ledger_switch_redirect: &'static str,
     template_groups: Vec<TemplateGroup>,
+    template_count: usize,
 }
 
 struct TemplateGroup {
@@ -161,6 +162,8 @@ async fn list(
         Vec::new()
     };
 
+    let template_count = template_groups.iter().map(|g| g.templates.len()).sum();
+
     BrandsListTemplate {
         display_name: current_user.display_name,
         current_user_id: current_user.id,
@@ -177,6 +180,7 @@ async fn list(
         target_ledger_id,
         ledger_switch_redirect: "/brands",
         template_groups,
+        template_count,
     }
     .into_response()
 }
