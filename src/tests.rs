@@ -671,3 +671,131 @@ async fn logos_added_later_are_filled_unless_removed() {
     crate::brand_templates::fill_missing_logos(&app.db, &app.upload_dir).await;
     assert_eq!(logos().await, [false, true, false]);
 }
+
+#[tokio::test]
+async fn misspelled_brands_are_merged_or_renamed() {
+    let app = App::new().await;
+    app.register("a").await;
+    app.register("b").await;
+    // a: 正しいブランドもある。b: 誤った綴りだけ。
+    let setup = "
+        INSERT INTO brands (id, owner_user_id, ledger_id, name, reading) VALUES
+            (1, 1, 1, 'Al fakhama', NULL), (2, 1, 1, 'Al Fakhamah', NULL), (3, 1, 1, 'MARAKI', 'マラキ'),
+            (4, 2, 2, 'alfakhama', 'アルファカマ'), (5, 2, 2, 'Other', NULL);
+        INSERT INTO flavors (id, owner_user_id, ledger_id, brand_id, name, flavor_kind) VALUES
+            (1, 1, 1, 1, 'シナモン', 'blonde'), (2, 2, 2, 4, 'Mint', 'blonde');
+        INSERT INTO mixes (id, owner_user_id, ledger_id, name) VALUES (1, 1, 1, 'Night');
+        INSERT INTO mix_flavors (mix_id, flavor_id) VALUES (1, 1);";
+    sqlx::raw_sql(setup).execute(&app.db).await.unwrap();
+    sqlx::raw_sql(include_str!("../migrations/0013_fix_brand_spellings.sql"))
+        .execute(&app.db)
+        .await
+        .unwrap();
+
+    let brands: Vec<(i64, String, Option<String>)> =
+        sqlx::query_as("SELECT id, name, reading FROM brands ORDER BY id")
+            .fetch_all(&app.db)
+            .await
+            .unwrap();
+    let row = |id, name: &str, reading: Option<&str>| (id, name.into(), reading.map(Into::into));
+    assert_eq!(
+        brands,
+        [
+            row(2, "Al Fakhamah", None),
+            row(3, "MALAKI", Some("マラキ")),
+            row(4, "Al Fakhamah", Some("アルファハマ")),
+            row(5, "Other", None),
+        ]
+    );
+    let flavors: Vec<(i64, i64)> = sqlx::query_as("SELECT id, brand_id FROM flavors ORDER BY id")
+        .fetch_all(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(flavors, [(1, 2), (2, 4)]);
+    let (kept,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM mix_flavors WHERE flavor_id = 1")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(kept, 1);
+}
+
+#[tokio::test]
+async fn brand_deletion_moves_flavors_and_checks_the_owner() {
+    let app = App::new().await;
+    let owner = app.register("owner").await;
+    let other = app.register("other").await;
+    let setup = "
+        INSERT INTO brands (id, owner_user_id, ledger_id, name, primary_kind) VALUES
+            (1, 1, 1, 'Old', 'non_nicotine'), (2, 1, 1, 'New', 'dark'), (3, 1, 1, 'Zed', 'blonde'),
+            (4, 2, 2, 'Foreign', NULL);
+        INSERT INTO flavors (id, owner_user_id, ledger_id, brand_id, name, flavor_kind) VALUES
+            (1, 1, 1, 1, 'Mint', 'dark'), (2, 1, 1, 3, 'Mint', 'dark');";
+    sqlx::raw_sql(setup).execute(&app.db).await.unwrap();
+
+    // ブロンド → ダーク → ノンニコチンの順に並ぶ。
+    let list = app.get(&owner, "/brands").await.body;
+    let at = |name: &str| list.find(&format!("<div>{name}</div>")).unwrap();
+    assert!(at("Zed") < at("New") && at("New") < at("Old"));
+
+    let delete = |cookie: String, id: i64, move_to: &'static str| {
+        let request = Request::post(format!("/brands/{id}/delete"))
+            .header(header::COOKIE, cookie)
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(format!("move_to={move_to}")))
+            .unwrap();
+        app.send(request)
+    };
+    // 拒否: 他人のブランド、移動先なし、他人の移動先、自分自身、同名のフレーバーがある移動先
+    for (cookie, id, move_to) in [
+        (&other, 3, ""),
+        (&owner, 1, ""),
+        (&owner, 1, "4"),
+        (&owner, 1, "1"),
+        (&owner, 1, "3"),
+    ] {
+        let page = delete(cookie.clone(), id, move_to).await;
+        assert!(page.location.contains("delete_error"), "{id} {move_to}");
+    }
+    let edit = app
+        .get(&owner, "/brands/1/edit?delete_error=same_name")
+        .await;
+    assert!(edit.body.contains("同じ名前のフレーバー"));
+    assert!(edit.body.contains("<option value=\"2\">New</option>"));
+
+    assert_eq!(delete(owner.clone(), 1, "2").await.location, "/brands/2");
+    let rows: Vec<(i64, i64)> = sqlx::query_as("SELECT id, brand_id FROM flavors ORDER BY id")
+        .fetch_all(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(rows, [(1, 2), (2, 3)]);
+    let (left,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM brands")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(left, 3);
+}
+
+#[tokio::test]
+async fn every_famous_brand_gets_its_logo_by_name() {
+    let app = App::new().await;
+    app.register("owner").await;
+    let mut names: Vec<&str> = crate::brand_templates::BRAND_TEMPLATES
+        .iter()
+        .map(|t| t.name)
+        .collect();
+    names.extend(["alwaha", "golden_layalina"]);
+    for name in &names {
+        sqlx::query("INSERT INTO brands (owner_user_id, ledger_id, name) VALUES (1, 1, ?)")
+            .bind(name)
+            .execute(&app.db)
+            .await
+            .unwrap();
+    }
+    crate::brand_templates::fill_missing_logos(&app.db, &app.upload_dir).await;
+    let missing: Vec<(String,)> =
+        sqlx::query_as("SELECT name FROM brands WHERE logo_image_path IS NULL")
+            .fetch_all(&app.db)
+            .await
+            .unwrap();
+    assert_eq!(missing, []);
+}

@@ -32,15 +32,19 @@
     </label>
     <button class="button" type="submit">検索</button>
   </form>
-  <p class="result-count" role="status">登録済みのブランド: {{ brands.len() }}件{% if is_own %} / 未登録の有名ブランド: {{ template_count }}件{% endif %}</p>
+  <p class="result-count" role="status">登録済みのブランド: {{ brand_count }}件{% if is_own %} / 未登録の有名ブランド: {{ template_count }}件{% endif %}</p>
+  {% if pick_for == "flavor" %}
   <div class="card-grid">
-    {% if pick_for == "flavor" %}
     <a class="card" href="/flavors/new">
       <div class="card-image card-image--placeholder">＋ 新規ブランドを追加</div>
       <div class="card-body">新規ブランドを追加</div>
     </a>
-    {% endif %}
-    {% for brand in brands %}
+  </div>
+  {% endif %}
+  {% for group in brand_groups %}
+  <h3 class="group-title">{{ group.label }}</h3>
+  <div class="card-grid">
+    {% for brand in group.brands %}
     <a class="card" href="{% if pick_for == "flavor" %}/flavors/new?brand_id={{ brand.id }}{% else %}/brands/{{ brand.id }}{% endif %}">
       {% if let Some(path) = brand.logo_image_path %}
       <img class="card-image" src="/uploads/{{ path }}" alt="{{ brand.name }}のロゴ">
@@ -55,10 +59,11 @@
       </div>
     </a>
     {% endfor %}
-    {% if brands.is_empty() %}
-    <p>登録済みのブランドはありません。</p>
-    {% endif %}
   </div>
+  {% endfor %}
+  {% if brand_count == 0 %}
+  <p>登録済みのブランドはありません。</p>
+  {% endif %}
 
   {% if !template_groups.is_empty() %}
   <h3>有名ブランドから追加</h3>

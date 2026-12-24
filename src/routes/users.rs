@@ -394,7 +394,7 @@ async fn shared(
         ledger::resolve_target_ledger_id(&session, &state, owner.id, false, query.ledger_id).await;
     let ledgers = ledger::ledger_options(&state, owner.id, ledger_id).await;
 
-    let brands = sqlx::query_as::<_, Brand>(
+    let mut brands = sqlx::query_as::<_, Brand>(
         "SELECT id, owner_user_id, name, logo_image_path, region, reading, primary_kind, description
          FROM brands WHERE ledger_id = ? ORDER BY name",
     )
@@ -402,6 +402,7 @@ async fn shared(
     .fetch_all(&state.db)
     .await
     .unwrap_or_default();
+    brands.sort_by_key(Brand::kind_rank);
     let flavors = sqlx::query_as::<_, SharedFlavor>(
         "SELECT f.id, f.name, b.name AS brand_name, f.box_image_path, f.flavor_kind, f.remaining_percent
          FROM flavors f JOIN brands b ON b.id = f.brand_id WHERE f.ledger_id = ? ORDER BY b.name, f.name",
