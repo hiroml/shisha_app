@@ -72,6 +72,8 @@
       <button type="submit" class="card brand-template-card" title="{{ card.template.description }}">
         {% if let Some(file) = card.logo_file_name %}
         <img class="brand-template-logo" src="/static/images/brand-logos/{{ file }}" alt="">
+        {% else %}
+        <span class="brand-template-logo" aria-hidden="true">{{ card.template.initial() }}</span>
         {% endif %}
         <span class="card-body">
           <strong>{{ card.template.name }}</strong>

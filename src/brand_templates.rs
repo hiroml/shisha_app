@@ -14,6 +14,11 @@ pub struct BrandTemplate {
 const LOGO_DIR: &str = "static/images/brand-logos";
 
 impl BrandTemplate {
+    /// ロゴが無いときに代わりに表示する頭文字。
+    pub fn initial(&self) -> String {
+        self.name.chars().take(1).collect::<String>().to_uppercase()
+    }
+
     /// `static/images/brand-logos/<slug>.<拡張子>` に置かれたロゴのファイル名。無ければNone。
     pub fn logo_file_name(&self) -> Option<String> {
         ["png", "jpg", "webp"]

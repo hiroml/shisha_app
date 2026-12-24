@@ -8,31 +8,33 @@
 2. コミットしてデプロイすると、ブランド一覧に表示され、以後の登録時にも使われる。
 3. 登録済みのブランドには反映されないので、ブランド編集画面から画像を設定する。
 
+**登録済み**の7件は公式サイトのロゴを正方形（600×600px）に整えたもの（debajは元画像が約100pxと小さく粗い）。Chabacco・royal smokin・alfakhamaは公式サイトが自動アクセスを拒否するため、ブラウザで開いて保存する必要がある。
+
 「未確認」はサイトを開いて確かめていないURL、「販売店」「紹介サイト」は公式サイトが見つからなかったもの。空欄は候補も見つかっていない。
 
 | ブランド | 保存先のファイル名 | 入手先の候補 |
 |---|---|---|
-| korodo | `korodo.png` | https://korodo.tr/en/ |
+| korodo | `korodo.png` | **登録済み** https://korodo.tr/en/ |
 | Chabacco | `chabacco.png` | https://chabacco.us/ |
 | starline | `starline.png` | https://www.hookahvault.com/collections/starline-hookah-tobacco （販売店） |
-| tombacco | `tombacco.png` | https://tombacco.co.id/ |
-| Al Fakher | `al-fakher.png` | https://www.alfakher.com （未確認） |
+| tombacco | `tombacco.png` | **登録済み** https://tombacco.co.id/ |
+| Al Fakher | `al-fakher.png` | **登録済み** https://www.alfakher.com |
 | Mazaya | `mazaya.png` | https://smokedex.info/en/shisha/brand/mazaya （販売店） |
 | Al Waha | `al-waha.png` |  |
 | Afzal | `afzal.png` |  |
-| Starbuzz | `starbuzz.png` | https://www.starbuzztobacco.com （未確認） |
-| Fumari | `fumari.png` | https://fumari.com （未確認） |
-| Social Smoke | `social-smoke.png` | https://socialsmoke.com/ |
+| Starbuzz | `starbuzz.png` | **登録済み** https://starbuzztobacco.com |
+| Fumari | `fumari.png` | https://cdn11.bigcommerce.com/s-jpzrvmsc69/images/stencil/original/fumari-logo_1656113565__75920.original.png |
+| Social Smoke | `social-smoke.png` | **登録済み** https://socialsmoke.com/ |
 | dozaj | `dozaj.png` | https://smokedex.info/en/shisha/brand/dozaj/dozaj-classics/apricot （販売店） |
-| debaj | `debaj.png` | https://debajtobacco.com/ |
+| debaj | `debaj.png` | **登録済み** https://debajtobacco.com/ |
 | oduman | `oduman.png` | https://www.el-badia.com/en/125-oduman （販売店） |
 | Golden Layalina | `golden-layalina.png` | https://layalinatobacco.com （未確認） |
-| khaleej | `khaleej.png` | https://www.khaleejtobacco.com/ |
+| khaleej | `khaleej.png` | **登録済み** https://www.khaleejtobacco.com/ |
 | royal smokin | `royal-smokin.png` | https://royalsmokin.com/ |
 | alfakhama | `alfakhama.png` | https://www.alfakhamahtobacco.com/ |
 | LIRRA | `lirra.png` | https://hookaton.com/en/tobacco/lirra （販売店） |
 | MARAKI | `maraki.png` |  |
-| DARKSIDE | `darkside.png` | https://darkside.ru （未確認） |
+| DARKSIDE | `darkside.png` | https://smokedex.info/en/shisha/brand/darkside （販売店。darkside.ruは無関係のサイト） |
 | DOZAJ BLACK | `dozaj-black.png` | https://hookain.de/en/hookah-tobacco/dozaj/dozaj-black-kash-chic-25-g （販売店） |
 | KISMET | `kismet.png` | https://smokedex.info/en/kismet-noir-black-honey （販売店） |
 | MEZZA | `mezza.png` | https://hookahbattle.com/en/brand/mezza-tobacco/ （紹介サイト） |

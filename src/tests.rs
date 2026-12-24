@@ -346,6 +346,13 @@ async fn famous_brand_is_registered_once_from_template() {
         .await
         .body
         .contains("value=\"al-fakher\""));
+    // 同梱ロゴがアップロード領域へコピーされ、実際に配信される。
+    let (logo,): (String,) = sqlx::query_as("SELECT logo_image_path FROM brands WHERE id = 1")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    let image = app.get(&owner, &format!("/uploads/{logo}")).await;
+    assert_eq!(image.status, StatusCode::OK);
 }
 
 #[tokio::test]
