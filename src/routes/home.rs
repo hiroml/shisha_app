@@ -1,10 +1,10 @@
 use crate::auth::CurrentUser;
 use crate::ledger;
-use crate::models::remaining_band;
+use crate::models::{remaining_band, FlavorKind};
 use crate::state::AppState;
 use askama::Template;
 use askama_axum::IntoResponse;
-use axum::extract::{Path, State};
+use axum::extract::{Query, State};
 use axum::response::Redirect;
 use axum::routing::{get, post};
 use axum::{Form, Router};
@@ -14,8 +14,7 @@ use tower_sessions::Session;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(home))
-        .route("/posts", post(create_post))
-        .route("/posts/:id/delete", post(delete_post))
+        .route("/requests", post(create_request))
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -37,10 +36,18 @@ impl RecentActivityRow {
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
-struct RecommendedFlavorRow {
+struct UsageRow {
     id: i64,
     name: String,
+    brand_name: String,
     box_image_path: Option<String>,
+    mix_count: i64,
+}
+
+struct KindBar {
+    label: &'static str,
+    count: i64,
+    width: f64,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -61,20 +68,10 @@ struct TopMixRow {
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
-struct PostRow {
-    id: i64,
-    user_id: i64,
-    display_name: String,
+struct ChangelogRow {
+    title: String,
     body: String,
-    created_at: String,
-}
-
-struct PostView {
-    id: i64,
-    display_name: String,
-    body: String,
-    created_at: String,
-    is_mine: bool,
+    created_on: String,
 }
 
 #[derive(Template)]
@@ -83,22 +80,35 @@ struct HomeTemplate {
     display_name: String,
     current_user_id: i64,
     current_user_avatar: Option<String>,
+    current_user_is_admin: bool,
     ledger_name: String,
     brand_count: i64,
     flavor_count: i64,
     mix_count: i64,
     low_stock_count: i64,
     recent_activity: Vec<RecentActivityRow>,
-    recommended_flavors: Vec<RecommendedFlavorRow>,
+    mid_stock_count: i64,
+    high_stock_count: i64,
+    kind_bars: Vec<KindBar>,
+    often_used: Vec<UsageRow>,
+    unused: Vec<UsageRow>,
     top_flavors: Vec<TopFlavorRow>,
     top_mixes: Vec<TopMixRow>,
-    posts: Vec<PostView>,
+    changelog: Vec<ChangelogRow>,
+    request_sent: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct HomeQuery {
+    #[serde(default)]
+    sent: String,
 }
 
 async fn home(
     current_user: CurrentUser,
     State(state): State<AppState>,
     session: Session,
+    Query(query): Query<HomeQuery>,
 ) -> impl IntoResponse {
     let ledger_id = ledger::active_ledger_id(&session, &state, current_user.id).await;
     let ledger_name = sqlx::query_as::<_, (String,)>("SELECT name FROM ledgers WHERE id = ?")
@@ -134,7 +144,7 @@ async fn home(
     .unwrap_or((0,));
 
     let recent_activity = sqlx::query_as::<_, RecentActivityRow>(
-        "SELECT id, name, updated_at, remaining_percent FROM flavors
+        "SELECT id, name, strftime('%Y-%m-%d %H:%M', updated_at, '+9 hours') AS updated_at, remaining_percent FROM flavors
          WHERE ledger_id = ? ORDER BY updated_at DESC LIMIT 6",
     )
     .bind(ledger_id)
@@ -142,14 +152,63 @@ async fn home(
     .await
     .unwrap_or_default();
 
-    let recommended_flavors = sqlx::query_as::<_, RecommendedFlavorRow>(
-        "SELECT f.id, f.name, f.box_image_path FROM flavors f
-         WHERE f.ledger_id = ?
-           AND NOT EXISTS (SELECT 1 FROM flavor_ratings fr WHERE fr.flavor_id = f.id AND fr.user_id = ?)
-         ORDER BY f.created_at DESC LIMIT 5",
+    // 残量の区切りは models::remaining_band と同じ（20%未満 / 20〜50%未満 / 50%以上）。
+    let mid_stock_count: (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM flavors WHERE ledger_id = ? AND remaining_percent >= 20 AND remaining_percent < 50",
     )
     .bind(ledger_id)
-    .bind(current_user.id)
+    .fetch_one(&state.db)
+    .await
+    .unwrap_or((0,));
+
+    let kind_counts = sqlx::query_as::<_, (String, i64)>(
+        "SELECT flavor_kind, COUNT(*) FROM flavors WHERE ledger_id = ? GROUP BY flavor_kind",
+    )
+    .bind(ledger_id)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+    let max_kind_count = kind_counts
+        .iter()
+        .map(|(_, c)| *c)
+        .max()
+        .unwrap_or(0)
+        .max(1);
+    let kind_bars = FlavorKind::all()
+        .into_iter()
+        .map(|k| {
+            let count = kind_counts
+                .iter()
+                .find(|(name, _)| name == k.as_str())
+                .map(|(_, c)| *c)
+                .unwrap_or(0);
+            KindBar {
+                label: k.label_ja(),
+                count,
+                width: count as f64 / max_kind_count as f64 * 100.0,
+            }
+        })
+        .collect();
+
+    let often_used = sqlx::query_as::<_, UsageRow>(
+        "SELECT f.id, f.name, b.name AS brand_name, f.box_image_path, COUNT(*) AS mix_count
+         FROM flavors f JOIN brands b ON b.id = f.brand_id JOIN mix_flavors mf ON mf.flavor_id = f.id
+         WHERE f.ledger_id = ?
+         GROUP BY f.id ORDER BY mix_count DESC, f.name LIMIT 6",
+    )
+    .bind(ledger_id)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
+    let unused = sqlx::query_as::<_, UsageRow>(
+        "SELECT f.id, f.name, b.name AS brand_name, f.box_image_path, 0 AS mix_count
+         FROM flavors f JOIN brands b ON b.id = f.brand_id
+         WHERE f.ledger_id = ?
+           AND NOT EXISTS (SELECT 1 FROM mix_flavors mf WHERE mf.flavor_id = f.id)
+         ORDER BY f.created_at DESC, f.id DESC LIMIT 6",
+    )
+    .bind(ledger_id)
     .fetch_all(&state.db)
     .await
     .unwrap_or_default();
@@ -159,10 +218,12 @@ async fn home(
          FROM flavors f
          JOIN flavor_ratings fr ON fr.flavor_id = f.id
          JOIN brands b ON b.id = f.brand_id
+         WHERE f.ledger_id = ?
          GROUP BY f.id
          ORDER BY avg_rating DESC, rating_count DESC
          LIMIT 5",
     )
+    .bind(ledger_id)
     .fetch_all(&state.db)
     .await
     .unwrap_or_default();
@@ -171,80 +232,72 @@ async fn home(
         "SELECT m.id, m.name, AVG(mr.rating) AS avg_rating, COUNT(mr.rating) AS rating_count
          FROM mixes m
          JOIN mix_ratings mr ON mr.mix_id = m.id
-         WHERE m.is_public = 1
+         WHERE m.ledger_id = ?
          GROUP BY m.id
          ORDER BY avg_rating DESC, rating_count DESC
          LIMIT 5",
+    )
+    .bind(ledger_id)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
+    let changelog = sqlx::query_as::<_, ChangelogRow>(
+        "SELECT title, body, date(created_at, '+9 hours') AS created_on
+         FROM changelog_entries ORDER BY id DESC LIMIT 10",
     )
     .fetch_all(&state.db)
     .await
     .unwrap_or_default();
 
-    let posts = sqlx::query_as::<_, PostRow>(
-        "SELECT p.id, p.user_id, u.display_name, p.body, p.created_at
-         FROM posts p JOIN users u ON u.id = p.user_id
-         ORDER BY p.created_at DESC LIMIT 20",
-    )
-    .fetch_all(&state.db)
-    .await
-    .unwrap_or_default()
-    .into_iter()
-    .map(|p| PostView {
-        id: p.id,
-        display_name: p.display_name,
-        body: p.body,
-        created_at: p.created_at,
-        is_mine: p.user_id == current_user.id,
-    })
-    .collect();
-
     HomeTemplate {
         display_name: current_user.display_name,
         current_user_id: current_user.id,
         current_user_avatar: current_user.avatar_image_path,
+        current_user_is_admin: current_user.is_admin,
         ledger_name,
         brand_count: brand_count.0,
         flavor_count: flavor_count.0,
         mix_count: mix_count.0,
         low_stock_count: low_stock_count.0,
         recent_activity,
-        recommended_flavors,
+        mid_stock_count: mid_stock_count.0,
+        high_stock_count: flavor_count.0 - mid_stock_count.0 - low_stock_count.0,
+        kind_bars,
+        often_used,
+        unused,
         top_flavors,
         top_mixes,
-        posts,
+        changelog,
+        request_sent: query.sent == "1",
     }
 }
 
 #[derive(Deserialize)]
-pub struct CreatePostForm {
+struct RequestForm {
     body: String,
 }
 
-async fn create_post(
+/// 要望の送信。管理者ダッシュボード(/admin)で確認できる。
+async fn create_request(
     current_user: CurrentUser,
     State(state): State<AppState>,
-    Form(form): Form<CreatePostForm>,
+    Form(form): Form<RequestForm>,
 ) -> impl IntoResponse {
-    let body = form.body.trim().to_string();
-    if !body.is_empty() {
-        let _ = sqlx::query("INSERT INTO posts (user_id, body) VALUES (?, ?)")
-            .bind(current_user.id)
-            .bind(&body)
-            .execute(&state.db)
-            .await;
+    let body = form.body.trim();
+    if body.is_empty() {
+        return Redirect::to("/");
     }
-    Redirect::to("/")
-}
-
-async fn delete_post(
-    current_user: CurrentUser,
-    State(state): State<AppState>,
-    Path(id): Path<i64>,
-) -> impl IntoResponse {
-    let _ = sqlx::query("DELETE FROM posts WHERE id = ? AND user_id = ?")
-        .bind(id)
+    let result = sqlx::query("INSERT INTO feature_requests (user_id, body) VALUES (?, ?)")
         .bind(current_user.id)
+        .bind(body)
         .execute(&state.db)
         .await;
-    Redirect::to("/")
+    match result {
+        Ok(_) => Redirect::to("/?sent=1#requests"),
+        Err(e) => {
+            tracing::error!("saving feature request failed: {e}");
+            Redirect::to("/")
+        }
+    }
 }

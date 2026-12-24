@@ -19,8 +19,8 @@
         <input type="text" name="name" value="{{ c.name }}" required>
         <button type="submit" class="button button--secondary">名前を変更</button>
       </form>
-      <form method="post" action="/taste-categories/{{ c.id }}/delete" class="inline-form">
-        <button type="submit" class="button button--secondary">削除</button>
+      <form method="post" action="/taste-categories/{{ c.id }}/delete" class="inline-form" data-confirm="系統「{{ c.name }}」を削除しますか？ この系統を付けたフレーバーからも外れます。">
+        <button type="submit" class="button button--danger">削除</button>
       </form>
     </div>
   </div>

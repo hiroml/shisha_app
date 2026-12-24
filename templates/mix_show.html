@@ -7,18 +7,36 @@
     <h2>{{ name }}</h2>
     {% if is_owner %}
     <div class="button-group">
-      <form method="post" action="/mixes/{{ id }}/consume" class="inline-form">
-        <button type="submit" class="button">作った（在庫を消費）</button>
-      </form>
-      <form method="post" action="/mixes/{{ id }}/visibility" class="inline-form">
+      <a class="button button--secondary" href="/mixes/{{ id }}/edit">編集</a>
+      <form method="post" action="/mixes/{{ id }}/visibility" class="inline-form" data-confirm="{% if is_public %}このミックスを非公開にしますか？{% else %}このミックスを公開しますか？ 共有URLを知っている人に表示されます。{% endif %}">
         <input type="hidden" name="is_public" value="{% if !is_public %}1{% endif %}">
         <button type="submit" class="button button--secondary">{% if is_public %}非公開にする{% else %}公開する{% endif %}</button>
+      </form>
+      <form method="post" action="/mixes/{{ id }}/delete" class="inline-form" data-confirm="ミックス「{{ name }}」を削除しますか？ 評価・コメント・作った日の記録も消え、元に戻せません。">
+        <button type="submit" class="button button--danger">削除</button>
       </form>
     </div>
     {% endif %}
   </div>
   {% if is_owner %}
-  <p class="card-meta">{% if is_public %}公開中（他のユーザーのミックス一覧にも表示されます）{% else %}非公開（自分だけに表示されます）{% endif %}</p>
+  <p class="card-meta">{% if is_public %}公開中（共有URLを知っている人に表示されます）{% else %}非公開（自分だけに表示されます）{% endif %}</p>
+
+  <form method="post" action="/mixes/{{ id }}/consume" class="make-panel" data-confirm="このミックスを作った記録を残し、使用量(g)の分だけ在庫を減らしますか？">
+    <label>作った日 <input type="date" name="made_on" value="{{ today }}" max="{{ today }}" required></label>
+    <button type="submit" class="button button--large">✓ 作った（記録して在庫を減らす）</button>
+  </form>
+  {% endif %}
+
+  {% if !segments.is_empty() %}
+  <h3>配合</h3>
+  <div class="mix-bar" role="img" aria-label="配合割合">
+    {% for s in segments %}<span class="mix-segment mix-color-{{ s.color }}" style="width: {{ s.percent }}%" title="{{ s.name }} {{ "{:.0}"|format(s.percent) }}%"></span>{% endfor %}
+  </div>
+  <ul class="mix-legend">
+    {% for s in segments %}
+    <li><span class="swatch mix-color-{{ s.color }}"></span>{{ s.name }} <strong>{{ "{:.0}"|format(s.percent) }}%</strong></li>
+    {% endfor %}
+  </ul>
   {% endif %}
 
   <h3>使用フレーバー</h3>
@@ -42,6 +60,23 @@
     </a>
     {% endfor %}
   </div>
+
+  {% if !make_logs.is_empty() %}
+  <h3>作った日の記録（{{ make_logs.len() }}回）</h3>
+  <ul class="make-logs">
+    {% for log in make_logs %}
+    <li>
+      <span>{{ log.made_on }}</span>
+      <span class="card-meta">{% if log.item_count > 0 %}{{ log.item_count }}種類の在庫を更新{% else %}在庫の変更なし{% endif %}</span>
+      {% if is_owner %}
+      <form method="post" action="/mixes/{{ id }}/makes/{{ log.id }}/undo" class="inline-form" data-confirm="{{ log.made_on }} の記録を取り消し、減らした在庫を元に戻しますか？">
+        <button type="submit" class="button button--danger button--small">取り消す</button>
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
 
   <p>評価（全ユーザーの平均）</p>
   <p class="star-rating">
@@ -79,8 +114,8 @@
       </div>
       <p>{{ comment.body }}</p>
       {% if comment.is_mine %}
-      <form method="post" action="/mixes/{{ id }}/comments/{{ comment.id }}/delete" class="inline-form">
-        <button type="submit">削除</button>
+      <form method="post" action="/mixes/{{ id }}/comments/{{ comment.id }}/delete" class="inline-form" data-confirm="このコメントを削除しますか？">
+        <button type="submit" class="button button--danger button--small">削除</button>
       </form>
       {% endif %}
     </div>

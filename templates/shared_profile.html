@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}{{ profile_display_name }} さんのコレクション{% endblock %}
+{% block nav %}{% if logged_in %}{% include "_nav.html" %}{% endif %}{% endblock %}
+{% block content %}
+<section>
+  <div class="page-header">
+    <div class="profile-header">
+      {% if let Some(path) = avatar_image_path %}
+      <img class="profile-avatar" src="/uploads/{{ path }}" alt="">
+      {% endif %}
+      <h2>{{ profile_display_name }} さんのコレクション</h2>
+    </div>
+    {% if logged_in %}
+    <a class="button button--secondary" href="/users/{{ profile_user_id }}">プロフィールを見る</a>
+    {% endif %}
+  </div>
+  {% if let Some(b) = bio %}
+  <p class="profile-bio">{{ b }}</p>
+  {% endif %}
+
+  {% if ledgers.len() > 1 %}
+  <div class="ledger-switcher">
+    {% for l in ledgers %}
+    <a class="ledger-tab {% if l.active %}active{% endif %}" href="/u/{{ token }}?ledger_id={{ l.id }}">{{ l.name }}</a>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <h3>フレーバー（{{ flavors.len() }}）</h3>
+  <div class="card-grid">
+    {% for flavor in flavors %}
+    <a class="card" {% if logged_in %}href="/flavors/{{ flavor.id }}"{% endif %}>
+      {% if let Some(path) = flavor.box_image_path %}
+      <img class="card-image" src="/uploads/{{ path }}" alt="{{ flavor.name }}">
+      {% else %}
+      <div class="card-image card-image--placeholder">{{ flavor.name }}</div>
+      {% endif %}
+      <div class="card-body">
+        <div>{{ flavor.name }}</div>
+        <div class="card-meta">{{ flavor.brand_name }} / {{ flavor.kind_label() }}</div>
+        <div class="battery battery--{{ flavor.remaining_band() }}">
+          <div class="battery-fill" style="width: {{ flavor.remaining_percent_rounded() }}%"></div>
+        </div>
+        <div class="card-meta">{{ flavor.remaining_percent_rounded() }}%</div>
+      </div>
+    </a>
+    {% endfor %}
+    {% if flavors.is_empty() %}<p>まだフレーバーが登録されていません。</p>{% endif %}
+  </div>
+
+  {% if !mixes.is_empty() %}
+  <h3>ミックス（{{ mixes.len() }}）</h3>
+  <div class="card-grid">
+    {% for mix in mixes %}
+    <a class="card card-body" {% if logged_in %}href="/mixes/{{ mix.id }}"{% endif %}>
+      <strong>{{ mix.name }}</strong>
+      {% if let Some(names) = mix.flavor_names %}<div class="card-meta">{{ names }}</div>{% endif %}
+    </a>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if !brands.is_empty() %}
+  <h3>ブランド（{{ brands.len() }}）</h3>
+  <div class="card-grid">
+    {% for brand in brands %}
+    <a class="card" {% if logged_in %}href="/brands/{{ brand.id }}"{% endif %}>
+      {% if let Some(path) = brand.logo_image_path %}
+      <img class="card-image" src="/uploads/{{ path }}" alt="">
+      {% endif %}
+      <div class="card-body">
+        <div>{{ brand.name }}</div>
+        {% if let Some(region) = brand.region %}<div class="card-meta">{{ region }}</div>{% endif %}
+      </div>
+    </a>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if !logged_in %}
+  <p class="card-meta"><a href="/login">ログイン</a>してからこのURLを開くと、詳細の閲覧や評価・コメントもできます。</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,3 +1,4 @@
+use crate::access;
 use crate::auth::CurrentUser;
 use crate::ledger::{self, LedgerOption};
 use crate::models::{empty_string_as_none, remaining_band, FlavorKind};
@@ -5,6 +6,7 @@ use crate::state::AppState;
 use askama::Template;
 use askama_axum::IntoResponse;
 use axum::extract::{Query, State};
+use axum::response::Redirect;
 use axum::routing::get;
 use axum::Router;
 use serde::Deserialize;
@@ -96,6 +98,7 @@ struct InventoryTemplate {
     display_name: String,
     current_user_id: i64,
     current_user_avatar: Option<String>,
+    current_user_is_admin: bool,
     rows: Vec<InventoryRow>,
     q: String,
     kind_options: Vec<KindOption>,
@@ -127,6 +130,9 @@ async fn show(
 ) -> impl IntoResponse {
     let target_user_id = query.user_id.unwrap_or(current_user.id);
     let is_own = target_user_id == current_user.id;
+    if !access::can_view(&session, &state, current_user.id, target_user_id).await {
+        return Redirect::to("/").into_response();
+    }
     let target_ledger_id =
         ledger::resolve_target_ledger_id(&session, &state, target_user_id, is_own, query.ledger_id)
             .await;
@@ -239,6 +245,7 @@ async fn show(
         display_name: current_user.display_name,
         current_user_id: current_user.id,
         current_user_avatar: current_user.avatar_image_path,
+        current_user_is_admin: current_user.is_admin,
         rows,
         q: query.q,
         kind_options,
@@ -251,4 +258,5 @@ async fn show(
         is_own,
         ledger_switch_redirect: "/inventory",
     }
+    .into_response()
 }

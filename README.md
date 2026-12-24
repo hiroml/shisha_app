@@ -25,6 +25,8 @@ http://localhost:3000 を開く。
 - 要件定義・決定事項: [`docs/requirements.md`](docs/requirements.md)
 - 開発ワークフロー: `.claude/skills/shisha-app-workflow/SKILL.md`
 - アーキテクチャ/設計方針: `.claude/skills/shisha-app-architecture/SKILL.md`
+- レビュー結果と改善案: `.claude/skills/shisha-app-review/SKILL.md`
+- 有名ブランドの出典とロゴの追加方法: `docs/brand-templates.md`
 
 ## デプロイ
 

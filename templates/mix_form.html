@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}{% if mix_id.is_some() %}ミックスを編集{% else %}ミックスを追加{% endif %}{% endblock %}
+{% block nav %}{% include "_nav.html" %}{% endblock %}
+{% block content %}
+<section>
+  <h2>{% if mix_id.is_some() %}ミックスを編集{% else %}ミックスを追加{% endif %}</h2>
+  {% if let Some(message) = error %}
+  <p class="error" role="alert">{{ message }}</p>
+  {% endif %}
+  {% if groups.is_empty() %}
+  <p>先にフレーバーを登録してください。</p>
+  <p><a class="button" href="/flavors/new">フレーバーを追加</a></p>
+  {% else %}
+  <form method="post" action="{% if let Some(id) = mix_id %}/mixes/{{ id }}/edit{% else %}/mixes{% endif %}" enctype="multipart/form-data" class="mix-form" data-mix-form>
+    <div class="mix-form-columns">
+      <div class="mix-picker">
+        <h3>1. フレーバーを選ぶ</h3>
+        <input type="search" class="text-input" data-mix-search placeholder="ブランド名・フレーバー名で絞り込み" aria-label="フレーバーを絞り込み">
+        {% for g in groups %}
+        <details class="mix-brand" data-mix-brand="{{ g.name }}" {% if groups.len() == 1 %}open{% endif %}>
+          <summary>{{ g.name }} <span class="card-meta">{{ g.flavors.len() }}種類</span></summary>
+          <div class="mix-options">
+            {% for f in g.flavors %}
+            <button type="button" class="mix-option" data-id="{{ f.id }}" data-name="{{ f.name }}" data-brand="{{ g.name }}" aria-pressed="false">{{ f.name }} <span class="card-meta">{{ f.kind_label }}</span></button>
+            {% endfor %}
+          </div>
+        </details>
+        {% endfor %}
+      </div>
+
+      <div class="mix-selected">
+        <h3>2. 配合を決める</h3>
+        <div class="mix-bar" data-mix-bar role="img" aria-label="配合割合"></div>
+        <p class="card-meta" data-mix-total aria-live="polite"></p>
+        <div data-mix-rows>
+          {% for s in selected %}
+          <div class="mix-row" data-id="{{ s.id }}">
+            <span class="swatch"></span>
+            <span class="mix-row-name">{{ s.name }}<span class="card-meta">{{ s.brand_name }}</span></span>
+            <input type="hidden" name="flavor_ids" value="{{ s.id }}">
+            <label><input type="number" name="ratio_{{ s.id }}" value="{{ s.ratio }}" min="0.1" max="100" step="any" inputmode="decimal" data-ratio aria-label="{{ s.name }}の割合">%</label>
+            <label><input type="number" name="grams_{{ s.id }}" value="{{ s.grams }}" min="0.1" step="any" inputmode="decimal" data-grams aria-label="{{ s.name }}の使用量">g</label>
+            <button type="button" class="button button--danger button--small" data-remove aria-label="{{ s.name }}を外す">✕</button>
+          </div>
+          {% endfor %}
+        </div>
+        <p class="mix-empty" data-mix-empty>左のブランドを開いてフレーバーを選ぶと、ここに追加されます。</p>
+        <button type="button" class="button button--secondary button--small" data-mix-even>割合を均等にする</button>
+      </div>
+    </div>
+
+    <h3>3. 名前をつけて保存</h3>
+    <label class="field">ミックス名
+      <input type="text" class="text-input" name="name" value="{{ name }}" required>
+    </label>
+    <label class="field">メモ
+      <textarea name="notes" placeholder="配合のメモなど">{{ notes }}</textarea>
+    </label>
+    <label class="switch">
+      <input type="checkbox" name="is_private" value="1" {% if is_private %}checked{% endif %}>
+      <span class="switch-track"></span>
+      <span>非公開にする<span class="card-meta">オフのままなら、共有URLを知っている人に表示されます</span></span>
+    </label>
+    <div class="button-group">
+      <button type="submit" class="button button--large">{% if mix_id.is_some() %}変更を保存{% else %}ミックスを追加{% endif %}</button>
+      <a class="button button--secondary button--large" href="{% if let Some(id) = mix_id %}/mixes/{{ id }}{% else %}/mixes{% endif %}">キャンセル</a>
+    </div>
+  </form>
+  <template id="mix-row-template">
+    <div class="mix-row">
+      <span class="swatch"></span>
+      <span class="mix-row-name"></span>
+      <input type="hidden" name="flavor_ids">
+      <label><input type="number" min="0.1" max="100" step="any" inputmode="decimal" data-ratio>%</label>
+      <label><input type="number" min="0.1" step="any" inputmode="decimal" data-grams>g</label>
+      <button type="button" class="button button--danger button--small" data-remove>✕</button>
+    </div>
+  </template>
+  <script src="/static/js/mix-form.js" defer></script>
+  {% endif %}
+</section>
+{% endblock %}

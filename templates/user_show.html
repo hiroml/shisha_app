@@ -13,9 +13,36 @@
       <h2>{{ profile_display_name }} さん{% if is_self %}（自分）{% endif %}</h2>
     </div>
     {% if is_self %}
-    <a class="button button--secondary" href="/profile/edit">プロフィールを編集</a>
+    <div class="button-group">
+      <a class="button button--secondary" href="/profile/edit">プロフィールを編集</a>
+      {% if share_token.is_some() %}
+      <a class="button" href="#share">共有</a>
+      {% else %}
+      <form method="post" action="/profile/share" class="inline-form" data-confirm="共有URLを発行しますか？ URLを知っている人は、ログインなしであなたのブランド・フレーバー・公開ミックスを見られるようになります。">
+        <button type="submit" class="button">共有</button>
+      </form>
+      {% endif %}
+    </div>
     {% endif %}
   </div>
+  {% if let Some(token) = share_token %}
+  <div class="share-panel" id="share">
+    <strong>共有URL</strong>
+    <p class="card-meta">このURLを知っている人は、ログインなしであなたのブランド・フレーバー・公開ミックスを見られます。</p>
+    <div class="share-row">
+      <input type="text" readonly value="/u/{{ token }}" data-share-url aria-label="共有URL">
+      <button type="button" class="button" data-copy-share>コピー</button>
+    </div>
+    <div class="button-group">
+      <form method="post" action="/profile/share" class="inline-form" data-confirm="URLを作り直しますか？ 今のURLは使えなくなります。">
+        <button type="submit" class="button button--secondary">URLを作り直す</button>
+      </form>
+      <form method="post" action="/profile/share/stop" class="inline-form" data-confirm="共有を停止しますか？ 今のURLは使えなくなります。">
+        <button type="submit" class="button button--danger">共有を停止</button>
+      </form>
+    </div>
+  </div>
+  {% endif %}
   {% if let Some(b) = bio %}
   <p class="profile-bio">{{ b }}</p>
   {% endif %}
@@ -54,6 +81,5 @@
   </div>
   {% endif %}
 
-  <p><a class="button button--secondary" href="/users">← ユーザー一覧へ戻る</a></p>
 </section>
 {% endblock %}
