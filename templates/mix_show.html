@@ -4,7 +4,15 @@
 {% block content %}
 <section>
   <div class="page-header">
-    <h2>{{ name }}</h2>
+    <div class="title-row">
+      <h2>{{ name }}</h2>
+      {% if viewer.can_edit() %}
+      {% let favorite_id = id %}{% let is_favorite = is_favorite %}{% let favorite_redirect = "" %}
+      {% include "_favorite_button.html" %}
+      {% else if is_favorite %}
+      <span class="favorite-button active" role="img" aria-label="お気に入り">★</span>
+      {% endif %}
+    </div>
     {% if viewer.can_edit() %}
     <div class="button-group">
       <a class="button button--secondary" href="{{ viewer.base() }}/mixes/{{ id }}/edit">編集</a>
@@ -26,6 +34,29 @@
     <button type="submit" class="button button--large">✓ 作った（記録して在庫を減らす）</button>
   </form>
   {% endif %}
+
+  <div class="mix-groups">
+    {% for g in groups %}{% if g.selected %}
+    <a class="group-chip" href="{{ viewer.filter_url("/mixes", "group", g.id) }}">{{ g.name }}</a>
+    {% endif %}{% endfor %}
+    {% if viewer.can_edit() %}
+    <details>
+      <summary class="group-chip">＋ グループを選ぶ</summary>
+      <form method="post" action="/mixes/{{ id }}/groups" class="choice-form">
+        {% if !groups.is_empty() %}
+        <div class="choice-list">
+          {% for g in groups %}
+          <label><input type="checkbox" name="group_id" value="{{ g.id }}" {% if g.selected %}checked{% endif %}> {{ g.name }}</label>
+          {% endfor %}
+        </div>
+        {% endif %}
+        <input type="text" name="new_group" placeholder="新しいグループを作って入れる（任意）" aria-label="新しいグループ名" maxlength="50">
+        <button type="submit" class="button">保存</button>
+        <a href="/mixes/groups">グループを管理</a>
+      </form>
+    </details>
+    {% endif %}
+  </div>
 
   {% if !segments.is_empty() %}
   <h3>配合</h3>

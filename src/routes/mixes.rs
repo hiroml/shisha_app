@@ -1,3 +1,4 @@
+use super::mix_groups::{self, Choice};
 use crate::access::{back_to, IdPath, Viewer};
 use crate::auth::CurrentUser;
 use crate::error::{is_unique_violation, AppError};
@@ -6,12 +7,12 @@ use crate::models::{empty_string_as_none, none_if_empty, FlavorKind};
 use crate::state::AppState;
 use askama::Template;
 use askama_web::WebTemplate;
-use axum::extract::{Multipart, Path, Query, State};
+use axum::extract::{Multipart, OriginalUri, Path, Query, State};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Form, Router};
 use serde::Deserialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -37,20 +38,36 @@ struct MixListItem {
     id: i64,
     name: String,
     avg_rating: Option<f64>,
+    is_favorite: bool,
 }
 
-#[derive(sqlx::FromRow)]
+#[derive(Clone, sqlx::FromRow)]
 struct Thumbnail {
     mix_id: i64,
     name: String,
     image_path: Option<String>,
 }
 
+#[derive(Clone)]
 struct MixCard {
     id: i64,
     name: String,
     avg_rating: Option<f64>,
     thumbnails: Vec<Thumbnail>,
+    is_favorite: bool,
+}
+
+struct GroupOption {
+    value: String,
+    label: String,
+    selected: bool,
+}
+
+/// 一覧の見出し1つ分。同じミックスが、お気に入りとグループの両方に出ることがある。
+struct MixSection {
+    key: String,
+    title: String,
+    cards: Vec<MixCard>,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -71,6 +88,9 @@ struct KindOption {
     selected: bool,
 }
 
+const FAVORITES: &str = "favorite";
+const UNGROUPED: &str = "none";
+
 #[derive(Debug, Deserialize)]
 pub struct MixSearchQuery {
     #[serde(default)]
@@ -79,13 +99,21 @@ pub struct MixSearchQuery {
     brand_id: Option<i64>,
     #[serde(default)]
     kind: String,
+    /// グループのID、`FAVORITES`、`UNGROUPED`のいずれか。
+    #[serde(default)]
+    group: String,
 }
 
 #[derive(Template, WebTemplate)]
 #[template(path = "mixes_list.html")]
 struct MixesListTemplate {
     viewer: Viewer,
-    mixes: Vec<MixCard>,
+    mix_count: usize,
+    sections: Vec<MixSection>,
+    /// 絞り込み中は、閉じた見出しに結果が隠れないよう、開閉の記憶を使わない。
+    filtering: bool,
+    current_url: String,
+    group_options: Vec<GroupOption>,
     q: String,
     brand_options: Vec<BrandFilterOption>,
     kind_options: Vec<KindOption>,
@@ -93,22 +121,89 @@ struct MixesListTemplate {
     ledger_switch_redirect: &'static str,
 }
 
+/// お気に入り、各グループ、どれにも入っていないものの順に分ける。空の見出しは出さない。
+fn into_sections(
+    ledger_id: i64,
+    cards: Vec<MixCard>,
+    groups: &[(i64, String)],
+    items: &HashSet<(i64, i64)>,
+) -> Vec<MixSection> {
+    let pick = |key: String, title: &str, keep: &dyn Fn(&MixCard) -> bool| MixSection {
+        key,
+        title: title.to_string(),
+        cards: cards.iter().filter(|c| keep(c)).cloned().collect(),
+    };
+    let mut sections = vec![pick(
+        format!("favorite-{ledger_id}"),
+        "★ お気に入り",
+        &|c| c.is_favorite,
+    )];
+    for (id, name) in groups {
+        sections.push(pick(id.to_string(), name, &|c| {
+            items.contains(&(*id, c.id))
+        }));
+    }
+    sections.push(pick(
+        format!("other-{ledger_id}"),
+        "その他のミックス",
+        &|c| !c.is_favorite && !groups.iter().any(|(id, _)| items.contains(&(*id, c.id))),
+    ));
+    sections.retain(|s| !s.cards.is_empty());
+    sections
+}
+
 pub(super) async fn list(
     viewer: Viewer,
     State(state): State<AppState>,
+    OriginalUri(uri): OriginalUri,
     Query(query): Query<MixSearchQuery>,
 ) -> Result<Response, AppError> {
+    // 共有画面では、見せられるミックスがないグループは名前も出さない。
+    let groups: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT g.id, g.name FROM mix_groups g
+         WHERE g.ledger_id = ? AND (? OR EXISTS (
+           SELECT 1 FROM mix_group_items i JOIN mixes m ON m.id = i.mix_id
+           WHERE i.group_id = g.id AND m.is_public = 1))
+         ORDER BY g.id",
+    )
+    .bind(viewer.ledger.id)
+    .bind(viewer.can_edit())
+    .fetch_all(&state.db)
+    .await?;
+    let mut choices = vec![(FAVORITES.to_string(), "お気に入り".to_string())];
+    choices.extend(
+        groups
+            .iter()
+            .map(|(id, name)| (id.to_string(), name.clone())),
+    );
+    if !groups.is_empty() {
+        choices.push((UNGROUPED.to_string(), "グループなし".to_string()));
+    }
+    let group_options: Vec<GroupOption> = choices
+        .into_iter()
+        .map(|(value, label)| GroupOption {
+            selected: value == query.group,
+            value,
+            label,
+        })
+        .collect();
+    let selected_group = group_options.iter().find(|o| o.selected);
+    let group_filter = selected_group.map_or("", |o| o.value.as_str());
+
     let q_trim = query.q.trim().to_string();
     let like = format!("%{q_trim}%");
     let kind_filter = query.kind.trim().to_string();
 
     let mixes = sqlx::query_as::<_, MixListItem>(
         "SELECT DISTINCT m.id, m.name,
-                (SELECT AVG(rating) FROM mix_ratings WHERE mix_id = m.id) AS avg_rating
+                (SELECT AVG(rating) FROM mix_ratings WHERE mix_id = m.id) AS avg_rating,
+                m.is_favorite
          FROM mixes m
          WHERE m.ledger_id = ?
            AND (? = 1 OR m.is_public = 1)
            AND (? = '' OR m.name LIKE ? OR (? AND m.notes LIKE ?) OR EXISTS (
+                 SELECT 1 FROM mix_group_items i JOIN mix_groups g ON g.id = i.group_id
+                 WHERE i.mix_id = m.id AND g.name LIKE ?) OR EXISTS (
                  SELECT 1 FROM mix_flavors mf JOIN flavors f ON f.id = mf.flavor_id JOIN brands b ON b.id = f.brand_id
                  WHERE mf.mix_id = m.id AND (f.name LIKE ? OR b.name LIKE ?)))
            AND (? IS NULL OR EXISTS (
@@ -117,6 +212,9 @@ pub(super) async fn list(
            AND (? = '' OR EXISTS (
                  SELECT 1 FROM mix_flavors mf JOIN flavors f ON f.id = mf.flavor_id
                  WHERE mf.mix_id = m.id AND f.flavor_kind = ?))
+           AND CASE ? WHEN '' THEN 1 WHEN 'favorite' THEN m.is_favorite
+                 WHEN 'none' THEN NOT EXISTS (SELECT 1 FROM mix_group_items WHERE mix_id = m.id)
+                 ELSE EXISTS (SELECT 1 FROM mix_group_items WHERE mix_id = m.id AND group_id = CAST(? AS INTEGER)) END
          ORDER BY m.name",
     )
     .bind(viewer.ledger.id)
@@ -127,10 +225,13 @@ pub(super) async fn list(
     .bind(&like)
     .bind(&like)
     .bind(&like)
+    .bind(&like)
     .bind(query.brand_id)
     .bind(query.brand_id)
     .bind(&kind_filter)
     .bind(&kind_filter)
+    .bind(group_filter)
+    .bind(group_filter)
     .fetch_all(&state.db)
     .await?;
 
@@ -150,15 +251,41 @@ pub(super) async fn list(
             list.push(row);
         }
     }
-    let mix_cards = mixes
+    let mix_cards: Vec<MixCard> = mixes
         .into_iter()
         .map(|mix| MixCard {
             thumbnails: thumbnails.remove(&mix.id).unwrap_or_default(),
             id: mix.id,
             name: mix.name,
             avg_rating: mix.avg_rating,
+            is_favorite: mix.is_favorite,
         })
         .collect();
+
+    let mix_count = mix_cards.len();
+    let filtering = selected_group.is_some()
+        || !q_trim.is_empty()
+        || !kind_filter.is_empty()
+        || query.brand_id.is_some();
+    let sections = match selected_group {
+        Some(option) => vec![MixSection {
+            key: option.value.clone(),
+            title: option.label.clone(),
+            cards: mix_cards,
+        }],
+        None => {
+            let items: HashSet<(i64, i64)> = sqlx::query_as(
+                "SELECT i.group_id, i.mix_id FROM mix_group_items i
+                 JOIN mix_groups g ON g.id = i.group_id WHERE g.ledger_id = ?",
+            )
+            .bind(viewer.ledger.id)
+            .fetch_all(&state.db)
+            .await?
+            .into_iter()
+            .collect();
+            into_sections(viewer.ledger.id, mix_cards, &groups, &items)
+        }
+    };
 
     let brands = sqlx::query_as::<_, BrandRow>(
         "SELECT id, name FROM brands WHERE ledger_id = ? ORDER BY name",
@@ -188,7 +315,11 @@ pub(super) async fn list(
     Ok(MixesListTemplate {
         ledgers: viewer.ledgers(&state).await?,
         viewer,
-        mixes: mix_cards,
+        mix_count,
+        sections,
+        filtering,
+        current_url: uri.to_string(),
+        group_options,
         q: query.q,
         brand_options,
         kind_options,
@@ -610,6 +741,7 @@ struct MixDetailRow {
     name: String,
     notes: Option<String>,
     is_public: bool,
+    is_favorite: bool,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -692,6 +824,8 @@ struct MixShowTemplate {
     today: String,
     comments: Vec<CommentView>,
     is_public: bool,
+    is_favorite: bool,
+    groups: Vec<Choice>,
 }
 
 pub(super) async fn show(
@@ -703,7 +837,7 @@ pub(super) async fn show(
         return Ok(back_to(&viewer, "/mixes"));
     }
     let mix = sqlx::query_as::<_, MixDetailRow>(
-        "SELECT id, name, notes, is_public FROM mixes WHERE id = ?",
+        "SELECT id, name, notes, is_public, is_favorite FROM mixes WHERE id = ?",
     )
     .bind(id)
     .fetch_one(&state.db)
@@ -780,6 +914,7 @@ pub(super) async fn show(
         .fetch_one(&state.db)
         .await?;
 
+    let groups = mix_groups::choices_for_mix(&state, viewer.ledger.id, id).await?;
     Ok(MixShowTemplate {
         viewer,
         id: mix.id,
@@ -795,6 +930,8 @@ pub(super) async fn show(
         today,
         comments,
         is_public: mix.is_public,
+        is_favorite: mix.is_favorite,
+        groups,
     }
     .into_response())
 }

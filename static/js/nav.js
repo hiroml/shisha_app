@@ -44,6 +44,45 @@
       });
     });
 
+    // 見出しごとの開閉を、この端末に覚えておく。保存できない環境では毎回開いた状態になる。
+    const sections = document.querySelectorAll(".mix-section");
+    sections.forEach((section) => {
+      const key = section.dataset.remember;
+      if (!key) return;
+      try {
+        if (localStorage.getItem(key) === "closed") section.open = false;
+      } catch {}
+      section.addEventListener("toggle", () => {
+        try {
+          if (section.open) localStorage.removeItem(key);
+          else localStorage.setItem(key, "closed");
+        } catch {}
+      });
+    });
+    document.querySelectorAll("[data-sections]").forEach((button) => {
+      button.addEventListener("click", () => {
+        sections.forEach((section) => {
+          section.open = button.dataset.sections === "open";
+        });
+      });
+    });
+
+    // 一覧の途中でお気に入りを押しても、同じ位置に戻す。
+    const scrollKey = "keep-scroll";
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(scrollKey));
+      sessionStorage.removeItem(scrollKey);
+      if (saved && saved.url === window.location.href) window.scrollTo(0, saved.y);
+    } catch {}
+    document.querySelectorAll("form[data-keep-scroll]").forEach((form) => {
+      form.addEventListener("submit", () => {
+        const position = { url: window.location.href, y: window.scrollY };
+        try {
+          sessionStorage.setItem(scrollKey, JSON.stringify(position));
+        } catch {}
+      });
+    });
+
     document.querySelectorAll(".share-row").forEach((row) => {
       const shareUrl = row.querySelector("[data-share-url]");
       shareUrl.value = window.location.origin + shareUrl.value;

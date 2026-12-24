@@ -1,0 +1,5 @@
+<form method="post" action="/mixes/{{ favorite_id }}/favorite" class="favorite-form" data-keep-scroll>
+  <input type="hidden" name="favorite" value="{% if !is_favorite %}1{% endif %}">
+  <input type="hidden" name="redirect_to" value="{{ favorite_redirect }}">
+  <button type="submit" class="favorite-button {% if is_favorite %}active{% endif %}" aria-pressed="{{ is_favorite }}" aria-label="お気に入り" title="{% if is_favorite %}お気に入りから外す{% else %}お気に入りに登録{% endif %}">{% if is_favorite %}★{% else %}☆{% endif %}</button>
+</form>

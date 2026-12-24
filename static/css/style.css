@@ -1622,3 +1622,139 @@ textarea {
 .ranking-row p {
   margin: 0.4rem 0 0;
 }
+
+/* --- ミックスのお気に入りとグループ --- */
+.mix-card {
+  position: relative;
+  display: grid;
+}
+.mix-card .favorite-form,
+.favorite-mark {
+  position: absolute;
+  top: 0.4rem;
+  right: 0.4rem;
+}
+.favorite-form {
+  display: inline-flex;
+}
+/* 評価の星（黄色）と見分けられるように、丸いボタンとピンクにする。 */
+.favorite-button {
+  display: inline-grid;
+  place-items: center;
+  width: 2.4rem;
+  height: 2.4rem;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--card-bg);
+  color: var(--fg-muted);
+  font-size: 1.2rem;
+  line-height: 1;
+}
+button.favorite-button {
+  cursor: pointer;
+}
+button.favorite-button:hover {
+  border-color: #db2777;
+  color: #db2777;
+}
+.favorite-button.active,
+button.favorite-button.active:hover {
+  border-color: #db2777;
+  background: #db2777;
+  color: #fff;
+}
+.title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.title-row h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.mix-section {
+  margin-bottom: 1.25rem;
+}
+.mix-section > summary {
+  cursor: pointer;
+  padding: 0.6rem 0.2rem;
+  margin-bottom: 0.75rem;
+  border-bottom: 1px solid var(--border);
+  font-weight: bold;
+  overflow-wrap: anywhere;
+}
+.section-count {
+  margin-left: 0.4rem;
+  padding: 0.1rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: normal;
+  color: var(--fg-muted);
+}
+.section-toggles {
+  display: none;
+  gap: 0.5rem;
+}
+.js .section-toggles {
+  display: flex;
+}
+.mix-groups {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin: 1rem 0;
+}
+.mix-groups details[open] {
+  flex-basis: 100%;
+}
+.group-chip {
+  display: inline-block;
+  padding: 0.3rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card-bg);
+  color: var(--fg);
+  font-size: 0.85rem;
+  text-decoration: none;
+  cursor: pointer;
+}
+.group-chip:hover {
+  border-color: var(--accent);
+}
+.group-create,
+.choice-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0.75rem 0;
+}
+.group-create {
+  margin-bottom: 1.25rem;
+}
+.group-create input,
+.choice-form input[type="text"] {
+  flex: 0 1 20rem;
+  min-width: 0;
+  padding: 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--card-bg);
+  color: var(--fg);
+  font: inherit;
+}
+.choice-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.2rem;
+  flex-basis: 100%;
+}
+.choice-list label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.25rem 0;
+}

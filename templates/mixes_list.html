@@ -8,7 +8,10 @@
     <h2>{{ owner }} さんのミックス一覧</h2>
     {% else %}
     <h2>ミックス一覧</h2>
-    <a class="button button--add" href="/mixes/new">ミックスを追加</a>
+    <div class="button-group">
+      <a class="button button--secondary" href="/mixes/groups">グループを管理</a>
+      <a class="button button--add" href="/mixes/new">ミックスを追加</a>
+    </div>
     {% endif %}
   </div>
   {% include "_ledger_switcher.html" %}
@@ -18,7 +21,7 @@
     {% endif %}
     <label>
       フリーワード
-      <input type="text" name="q" value="{{ q }}" placeholder="ミックス名・フレーバー名・ブランド名・メモ">
+      <input type="text" name="q" value="{{ q }}" placeholder="ミックス名・フレーバー名・グループ名など">
     </label>
     <label>
       ブランド
@@ -38,32 +41,35 @@
         {% endfor %}
       </select>
     </label>
+    <label>
+      グループ
+      <select name="group">
+        <option value="">すべて</option>
+        {% for opt in group_options %}
+        <option value="{{ opt.value }}" {% if opt.selected %}selected{% endif %}>{{ opt.label }}</option>
+        {% endfor %}
+      </select>
+    </label>
     <button class="button" type="submit">検索</button>
   </form>
-  <p class="result-count" role="status">該当するミックス: {{ mixes.len() }}件</p>
-  <div class="card-grid">
-    {% for mix in mixes %}
-    <a class="card" href="{{ viewer.base() }}/mixes/{{ mix.id }}">
-      <div class="mix-thumbs">
-        {% for thumb in mix.thumbnails %}
-        {% if let Some(path) = thumb.image_path %}
-        <img class="mix-thumb" src="{{ viewer.base() }}/uploads/{{ path }}" alt="">
-        {% else %}
-        <div class="mix-thumb mix-thumb--placeholder">{{ thumb.name }}</div>
-        {% endif %}
-        {% endfor %}
-      </div>
-      <div class="card-body">
-        <div>{{ mix.name }}</div>
-        {% if let Some(r) = mix.avg_rating %}
-        <div class="card-meta">評価: {{ "{:.1}"|format(r) }} / 5</div>
-        {% endif %}
-      </div>
-    </a>
-    {% endfor %}
-    {% if mixes.is_empty() %}
-    <p>該当するミックスがありません。</p>
+  <div class="list-toolbar">
+    <p class="result-count" role="status">該当するミックス: {{ mix_count }}件</p>
+    {% if sections.len() > 1 %}
+    <div class="section-toggles">
+      <button type="button" class="button button--secondary button--small" data-sections="open">すべて開く</button>
+      <button type="button" class="button button--secondary button--small" data-sections="close">すべて閉じる</button>
+    </div>
     {% endif %}
   </div>
+  {% for section in sections %}
+  <details class="mix-section" open {% if !filtering %}data-remember="mix-section-{{ section.key }}"{% endif %}>
+    <summary>{{ section.title }} <span class="section-count">{{ section.cards.len() }}</span></summary>
+    {% let cards = section.cards.as_slice() %}
+    {% include "_mix_cards.html" %}
+  </details>
+  {% endfor %}
+  {% if mix_count == 0 %}
+  <p>該当するミックスがありません。</p>
+  {% endif %}
 </section>
 {% endblock %}

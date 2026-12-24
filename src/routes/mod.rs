@@ -7,6 +7,7 @@ pub mod health;
 pub mod home;
 pub mod inventory;
 pub mod ledgers;
+pub mod mix_groups;
 pub mod mixes;
 pub mod shared;
 pub mod stats;

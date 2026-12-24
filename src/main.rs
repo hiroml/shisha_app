@@ -105,6 +105,7 @@ async fn build_app(
         .merge(routes::google::router())
         .merge(routes::brands::router())
         .merge(routes::flavors::router())
+        .merge(routes::mix_groups::router())
         .merge(routes::mixes::router())
         .merge(routes::users::router())
         .merge(routes::admin::router())

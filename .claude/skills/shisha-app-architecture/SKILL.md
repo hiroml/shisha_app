@@ -18,6 +18,7 @@ description: Shisha Cellar（自宅シーシャフレーバー管理アプリ）
 - 台帳は招待URL（`ledgers.invite_token`）で参加した`ledger_members`も編集できる。改名・削除・招待は持ち主だけ。登録する行の`owner_user_id`は、操作した人ではなく台帳の持ち主にする。
 - 共有画面では、非公開のミックスを件数も含めて出さない。メモとコメントは`viewer.logged_in()`のときだけ見せ、メモの検索も同じ条件にする。
 - DBエラーは`?`で`AppError`（`src/error.rs`）に渡す。`let _ =`や`unwrap_or_default()`で隠さない。
+- ミックスのお気に入り（`mixes.is_favorite`）とグループ（`mix_groups`、`mix_group_items`）は台帳に属する。変更は`src/routes/mix_groups.rs`、一覧の見出し分けは`mixes.rs`の`into_sections`。共有画面では、公開ミックスがないグループは名前も出さない。
 - 統計は`src/routes/stats.rs`（`/stats`）。グラフはHTMLとCSSだけで描く。
 
 ## データ所有モデル（重要・一般的なアプリと異なる前提）
