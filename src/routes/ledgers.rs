@@ -33,6 +33,7 @@ struct LedgersTemplate {
     display_name: String,
     current_user_id: i64,
     current_user_avatar: Option<String>,
+    current_user_is_admin: bool,
     error: Option<String>,
     ledgers: Vec<LedgerRow>,
 }
@@ -86,6 +87,7 @@ async fn render(
         display_name: current_user.display_name.clone(),
         current_user_id: current_user.id,
         current_user_avatar: current_user.avatar_image_path.clone(),
+        current_user_is_admin: current_user.is_admin,
         error,
         ledgers: rows,
     }

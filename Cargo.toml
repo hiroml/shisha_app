@@ -21,3 +21,6 @@ dotenvy = "0.15"
 image = "0.25"
 uuid = { version = "1", features = ["v4"] }
 urlencoding = "2"
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }

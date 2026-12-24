@@ -32,6 +32,7 @@
     </label>
     <button class="button" type="submit">検索</button>
   </form>
+  <p class="result-count" role="status">登録済みのブランド: {{ brands.len() }}件{% if is_own %} / 未登録の有名ブランド: {{ template_count }}件{% endif %}</p>
   <div class="card-grid">
     {% if pick_for == "flavor" %}
     <a class="card" href="/flavors/new">
@@ -55,8 +56,36 @@
     </a>
     {% endfor %}
     {% if brands.is_empty() %}
-    <p>該当するブランドがありません。</p>
+    <p>登録済みのブランドはありません。</p>
     {% endif %}
   </div>
+
+  {% if !template_groups.is_empty() %}
+  <h3>有名ブランドから追加</h3>
+  <p class="card-meta">クリックすると、よみがな・地域・概要が入った状態で現在の台帳に登録されます。内容は後から編集できます。</p>
+  {% for group in template_groups %}
+  <h4 class="group-title">{{ group.label }}</h4>
+  <div class="card-grid card-grid--compact">
+    {% for card in group.templates %}
+    <form method="post" action="/brands/from-template">
+      <input type="hidden" name="slug" value="{{ card.template.slug }}">
+      <input type="hidden" name="pick_for" value="{{ pick_for }}">
+      <button type="submit" class="card brand-template-card" title="{{ card.template.description }}">
+        {% if let Some(file) = card.logo_file_name %}
+        <img class="brand-template-logo" src="/static/images/brand-logos/{{ file }}" alt="">
+        {% else %}
+        <span class="brand-template-logo" aria-hidden="true">{{ card.template.initial() }}</span>
+        {% endif %}
+        <span class="card-body">
+          <strong>{{ card.template.name }}</strong>
+          <span class="card-meta">{{ card.template.reading }}{% if !card.template.region.is_empty() %} / {{ card.template.region }}{% endif %}</span>
+          <span class="brand-template-add">＋ 追加</span>
+        </span>
+      </button>
+    </form>
+    {% endfor %}
+  </div>
+  {% endfor %}
+  {% endif %}
 </section>
 {% endblock %}

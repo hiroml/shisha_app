@@ -1,6 +1,7 @@
+use crate::access;
 use crate::auth::CurrentUser;
 use crate::ledger::{self, LedgerOption};
-use crate::models::{empty_string_as_none, FlavorKind};
+use crate::models::{empty_string_as_none, none_if_empty, FlavorKind};
 use crate::state::AppState;
 use askama::Template;
 use askama_axum::IntoResponse;
@@ -9,6 +10,7 @@ use axum::response::Redirect;
 use axum::routing::{get, post};
 use axum::{Form, Router};
 use serde::Deserialize;
+use std::collections::HashMap;
 use tower_sessions::Session;
 
 pub fn router() -> Router<AppState> {
@@ -19,7 +21,10 @@ pub fn router() -> Router<AppState> {
         .route("/mixes/:id/rating", post(update_rating))
         .route("/mixes/:id/notes", post(update_notes))
         .route("/mixes/:id/visibility", post(update_visibility))
+        .route("/mixes/:id/edit", get(edit_form).post(update))
+        .route("/mixes/:id/delete", post(delete))
         .route("/mixes/:id/consume", post(consume))
+        .route("/mixes/:id/makes/:log_id/undo", post(undo_make))
         .route("/mixes/:id/comments", post(create_comment))
         .route(
             "/mixes/:id/comments/:comment_id/delete",
@@ -79,6 +84,7 @@ struct MixesListTemplate {
     display_name: String,
     current_user_id: i64,
     current_user_avatar: Option<String>,
+    current_user_is_admin: bool,
     mixes: Vec<MixCard>,
     q: String,
     brand_options: Vec<BrandFilterOption>,
@@ -99,6 +105,9 @@ async fn list(
 ) -> impl IntoResponse {
     let target_user_id = query.user_id.unwrap_or(current_user.id);
     let is_own = target_user_id == current_user.id;
+    if !access::can_view(&session, &state, current_user.id, target_user_id).await {
+        return Redirect::to("/").into_response();
+    }
     let target_ledger_id =
         ledger::resolve_target_ledger_id(&session, &state, target_user_id, is_own, query.ledger_id)
             .await;
@@ -204,6 +213,7 @@ async fn list(
         display_name: current_user.display_name,
         current_user_id: current_user.id,
         current_user_avatar: current_user.avatar_image_path.clone(),
+        current_user_is_admin: current_user.is_admin,
         mixes: mix_cards,
         q: query.q,
         brand_options,
@@ -215,47 +225,288 @@ async fn list(
         is_own,
         ledger_switch_redirect: "/mixes",
     }
+    .into_response()
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 struct FlavorRow {
     id: i64,
     name: String,
+    brand_id: i64,
     brand_name: String,
+    flavor_kind: String,
 }
 
-struct FlavorCheckOption {
+struct FlavorPick {
+    id: i64,
+    name: String,
+    kind_label: &'static str,
+}
+
+struct BrandGroup {
+    id: i64,
+    name: String,
+    flavors: Vec<FlavorPick>,
+}
+
+struct SelectedFlavor {
     id: i64,
     name: String,
     brand_name: String,
+    ratio: String,
+    grams: String,
+}
+
+/// 登録・編集フォームの入力値。エラー時にそのまま再表示できるよう文字列で保持する。
+#[derive(Default)]
+struct MixFormInput {
+    name: String,
+    notes: String,
+    is_private: bool,
+    flavor_ids: Vec<i64>,
+    ratios: HashMap<i64, String>,
+    grams: HashMap<i64, String>,
+}
+
+struct MixItem {
+    flavor_id: i64,
+    ratio: Option<f64>,
+    grams: Option<f64>,
 }
 
 #[derive(Template)]
-#[template(path = "mix_new.html")]
-struct MixNewTemplate {
+#[template(path = "mix_form.html")]
+struct MixFormTemplate {
     display_name: String,
     current_user_id: i64,
     current_user_avatar: Option<String>,
+    current_user_is_admin: bool,
     error: Option<String>,
-    flavor_options: Vec<FlavorCheckOption>,
+    mix_id: Option<i64>,
+    name: String,
+    notes: String,
+    is_private: bool,
+    groups: Vec<BrandGroup>,
+    selected: Vec<SelectedFlavor>,
 }
 
-async fn load_flavor_options(state: &AppState, ledger_id: i64) -> Vec<FlavorCheckOption> {
-    sqlx::query_as::<_, FlavorRow>(
-        "SELECT f.id, f.name, b.name AS brand_name FROM flavors f JOIN brands b ON b.id = f.brand_id
-         WHERE f.ledger_id = ? ORDER BY b.name, f.name",
+async fn render_form(
+    state: &AppState,
+    current_user: CurrentUser,
+    ledger_id: i64,
+    mix_id: Option<i64>,
+    input: MixFormInput,
+    error: Option<String>,
+) -> askama_axum::Response {
+    let rows = sqlx::query_as::<_, FlavorRow>(
+        "SELECT f.id, f.name, b.id AS brand_id, b.name AS brand_name, f.flavor_kind
+         FROM flavors f JOIN brands b ON b.id = f.brand_id
+         WHERE f.ledger_id = ? ORDER BY b.name, b.id, f.name",
     )
     .bind(ledger_id)
     .fetch_all(&state.db)
     .await
-    .unwrap_or_default()
-    .into_iter()
-    .map(|f| FlavorCheckOption {
-        id: f.id,
-        name: f.name,
-        brand_name: f.brand_name,
-    })
-    .collect()
+    .unwrap_or_default();
+
+    let selected = input
+        .flavor_ids
+        .iter()
+        .filter_map(|id| rows.iter().find(|r| r.id == *id))
+        .map(|r| SelectedFlavor {
+            id: r.id,
+            name: r.name.clone(),
+            brand_name: r.brand_name.clone(),
+            ratio: input.ratios.get(&r.id).cloned().unwrap_or_default(),
+            grams: input.grams.get(&r.id).cloned().unwrap_or_default(),
+        })
+        .collect();
+
+    let mut groups: Vec<BrandGroup> = Vec::new();
+    for row in rows {
+        let pick = FlavorPick {
+            id: row.id,
+            name: row.name,
+            kind_label: FlavorKind::from_str_opt(&row.flavor_kind)
+                .map(|k| k.label_ja())
+                .unwrap_or("-"),
+        };
+        match groups.last_mut() {
+            Some(g) if g.id == row.brand_id => g.flavors.push(pick),
+            _ => groups.push(BrandGroup {
+                id: row.brand_id,
+                name: row.brand_name,
+                flavors: vec![pick],
+            }),
+        }
+    }
+
+    MixFormTemplate {
+        display_name: current_user.display_name,
+        current_user_id: current_user.id,
+        current_user_avatar: current_user.avatar_image_path,
+        current_user_is_admin: current_user.is_admin,
+        error,
+        mix_id,
+        name: input.name,
+        notes: input.notes,
+        is_private: input.is_private,
+        groups,
+        selected,
+    }
+    .into_response()
+}
+
+async fn read_form(mut multipart: Multipart) -> MixFormInput {
+    let mut input = MixFormInput::default();
+    while let Ok(Some(field)) = multipart.next_field().await {
+        let field_name = field.name().unwrap_or_default().to_string();
+        let text = field.text().await.unwrap_or_default().trim().to_string();
+        match field_name.as_str() {
+            "name" => input.name = text,
+            "notes" => input.notes = text,
+            "is_private" => input.is_private = true,
+            "flavor_ids" => {
+                if let Ok(id) = text.parse() {
+                    if !input.flavor_ids.contains(&id) {
+                        input.flavor_ids.push(id);
+                    }
+                }
+            }
+            other => {
+                if let Some(Ok(id)) = other.strip_prefix("ratio_").map(str::parse) {
+                    input.ratios.insert(id, text);
+                } else if let Some(Ok(id)) = other.strip_prefix("grams_").map(str::parse) {
+                    input.grams.insert(id, text);
+                }
+            }
+        }
+    }
+    input
+}
+
+fn parse_amount(text: Option<&String>, max: f64, message: &str) -> Result<Option<f64>, String> {
+    match text.map(|t| t.as_str()) {
+        None | Some("") => Ok(None),
+        Some(t) => match t.parse::<f64>() {
+            Ok(v) if v > 0.0 && v <= max => Ok(Some(v)),
+            _ => Err(message.to_string()),
+        },
+    }
+}
+
+fn validate(input: &MixFormInput) -> Result<Vec<MixItem>, String> {
+    if input.name.is_empty() {
+        return Err("ミックス名を入力してください。".to_string());
+    }
+    if input.flavor_ids.is_empty() {
+        return Err("使用するフレーバーを1つ以上選択してください。".to_string());
+    }
+    let mut items = Vec::with_capacity(input.flavor_ids.len());
+    for id in &input.flavor_ids {
+        items.push(MixItem {
+            flavor_id: *id,
+            ratio: parse_amount(
+                input.ratios.get(id),
+                100.0,
+                "配合割合は0より大きく100以下の数値で入力してください。",
+            )?,
+            grams: parse_amount(
+                input.grams.get(id),
+                100_000.0,
+                "使用量は0より大きい数値で入力してください。",
+            )?,
+        });
+    }
+    // 33.3 + 33.3 + 33.4 のような端数の誤差は許容する。
+    if items.iter().filter_map(|i| i.ratio).sum::<f64>() > 100.05 {
+        return Err("配合割合の合計が100%を超えています。".to_string());
+    }
+    Ok(items)
+}
+
+/// ミックス本体と使用フレーバーをまとめて保存する。途中で失敗したら何も変更しない。
+async fn save_mix(
+    state: &AppState,
+    owner_user_id: i64,
+    ledger_id: i64,
+    mix_id: Option<i64>,
+    input: &MixFormInput,
+    items: &[MixItem],
+) -> Result<i64, sqlx::Error> {
+    let mut tx = state.db.begin().await?;
+    let id = match mix_id {
+        Some(id) => {
+            sqlx::query(
+                "UPDATE mixes SET name = ?, notes = ?, is_public = ?, updated_at = datetime('now') WHERE id = ?",
+            )
+            .bind(&input.name)
+            .bind(none_if_empty(&input.notes))
+            .bind(!input.is_private)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query("DELETE FROM mix_flavors WHERE mix_id = ?")
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+            id
+        }
+        None => sqlx::query(
+            "INSERT INTO mixes (owner_user_id, ledger_id, name, notes, is_public) VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(owner_user_id)
+        .bind(ledger_id)
+        .bind(&input.name)
+        .bind(none_if_empty(&input.notes))
+        .bind(!input.is_private)
+        .execute(&mut *tx)
+        .await?
+        .last_insert_rowid(),
+    };
+    for item in items {
+        // 他人のフレーバーや別の台帳のフレーバーは混ぜられない。
+        let inserted = sqlx::query(
+            "INSERT INTO mix_flavors (mix_id, flavor_id, ratio_percent, grams)
+             SELECT ?, id, ?, ? FROM flavors WHERE id = ? AND owner_user_id = ? AND ledger_id = ?",
+        )
+        .bind(id)
+        .bind(item.ratio)
+        .bind(item.grams)
+        .bind(item.flavor_id)
+        .bind(owner_user_id)
+        .bind(ledger_id)
+        .execute(&mut *tx)
+        .await?;
+        if inserted.rows_affected() == 0 {
+            return Err(sqlx::Error::RowNotFound);
+        }
+    }
+    tx.commit().await?;
+    Ok(id)
+}
+
+async fn validate_and_save(
+    state: &AppState,
+    owner_user_id: i64,
+    ledger_id: i64,
+    mix_id: Option<i64>,
+    input: &MixFormInput,
+) -> Result<i64, String> {
+    let items = validate(input)?;
+    save_mix(state, owner_user_id, ledger_id, mix_id, input, &items)
+        .await
+        .map_err(|e| match e {
+            sqlx::Error::Database(db) if db.is_unique_violation() => {
+                "同じ名前のミックスが既にあります。同じレシピをもう一度作った場合は、登録済みのミックスを開いて「作った」を押すと日付ごとに記録できます。".to_string()
+            }
+            sqlx::Error::RowNotFound => {
+                "選択したフレーバーが見つかりません。選び直してください。".to_string()
+            }
+            e => {
+                tracing::error!("saving mix failed: {e}");
+                "ミックスの保存に失敗しました。".to_string()
+            }
+        })
 }
 
 async fn new_form(
@@ -264,141 +515,104 @@ async fn new_form(
     session: Session,
 ) -> impl IntoResponse {
     let ledger_id = ledger::active_ledger_id(&session, &state, current_user.id).await;
-    MixNewTemplate {
-        display_name: current_user.display_name,
-        current_user_id: current_user.id,
-        current_user_avatar: current_user.avatar_image_path.clone(),
-        error: None,
-        flavor_options: load_flavor_options(&state, ledger_id).await,
-    }
+    let input = MixFormInput::default();
+    render_form(&state, current_user, ledger_id, None, input, None).await
 }
 
 async fn create(
     current_user: CurrentUser,
     State(state): State<AppState>,
     session: Session,
-    mut multipart: Multipart,
+    multipart: Multipart,
 ) -> askama_axum::Response {
     let ledger_id = ledger::active_ledger_id(&session, &state, current_user.id).await;
-    let mut name = String::new();
-    let mut notes = String::new();
-    let mut is_public = false;
-    let mut flavor_ids: Vec<i64> = Vec::new();
-    let mut ratios: std::collections::HashMap<i64, f64> = std::collections::HashMap::new();
-    let mut grams: std::collections::HashMap<i64, f64> = std::collections::HashMap::new();
-
-    loop {
-        let field = match multipart.next_field().await {
-            Ok(Some(f)) => f,
-            Ok(None) => break,
-            Err(_) => break,
-        };
-        let field_name = field.name().map(|s| s.to_string());
-        match field_name.as_deref() {
-            Some("name") => name = field.text().await.unwrap_or_default(),
-            Some("notes") => notes = field.text().await.unwrap_or_default(),
-            Some("is_public") => is_public = true,
-            Some("flavor_ids") => {
-                if let Ok(text) = field.text().await {
-                    if let Ok(id) = text.parse() {
-                        flavor_ids.push(id);
-                    }
-                }
-            }
-            Some(other) if other.starts_with("ratio_") => {
-                if let Some(id_str) = other.strip_prefix("ratio_") {
-                    if let Ok(id) = id_str.parse::<i64>() {
-                        if let Ok(text) = field.text().await {
-                            if let Ok(ratio) = text.trim().parse::<f64>() {
-                                ratios.insert(id, ratio);
-                            }
-                        }
-                    }
-                }
-            }
-            Some(other) if other.starts_with("grams_") => {
-                if let Some(id_str) = other.strip_prefix("grams_") {
-                    if let Ok(id) = id_str.parse::<i64>() {
-                        if let Ok(text) = field.text().await {
-                            if let Ok(g) = text.trim().parse::<f64>() {
-                                grams.insert(id, g);
-                            }
-                        }
-                    }
-                }
-            }
-            _ => {}
-        }
+    let input = read_form(multipart).await;
+    match validate_and_save(&state, current_user.id, ledger_id, None, &input).await {
+        Ok(id) => Redirect::to(&format!("/mixes/{id}")).into_response(),
+        Err(e) => render_form(&state, current_user, ledger_id, None, input, Some(e)).await,
     }
+}
 
-    let name = name.trim().to_string();
-    if name.is_empty() {
-        return MixNewTemplate {
-            display_name: current_user.display_name,
-            current_user_id: current_user.id,
-            current_user_avatar: current_user.avatar_image_path.clone(),
-            error: Some("ミックス名を入力してください。".to_string()),
-            flavor_options: load_flavor_options(&state, ledger_id).await,
-        }
-        .into_response();
-    }
-    if flavor_ids.is_empty() {
-        return MixNewTemplate {
-            display_name: current_user.display_name,
-            current_user_id: current_user.id,
-            current_user_avatar: current_user.avatar_image_path.clone(),
-            error: Some("使用するフレーバーを1つ以上選択してください。".to_string()),
-            flavor_options: load_flavor_options(&state, ledger_id).await,
-        }
-        .into_response();
-    }
+async fn owned_mix_ledger(state: &AppState, id: i64, user_id: i64) -> Option<i64> {
+    sqlx::query_as::<_, (i64,)>("SELECT ledger_id FROM mixes WHERE id = ? AND owner_user_id = ?")
+        .bind(id)
+        .bind(user_id)
+        .fetch_optional(&state.db)
+        .await
+        .ok()
+        .flatten()
+        .map(|(l,)| l)
+}
 
-    let notes_opt = if notes.trim().is_empty() {
-        None
-    } else {
-        Some(notes.trim().to_string())
+async fn edit_form(
+    current_user: CurrentUser,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> askama_axum::Response {
+    let Some(ledger_id) = owned_mix_ledger(&state, id, current_user.id).await else {
+        return Redirect::to("/mixes").into_response();
     };
-
-    let result = sqlx::query(
-        "INSERT INTO mixes (owner_user_id, ledger_id, name, notes, is_public) VALUES (?, ?, ?, ?, ?)",
+    let Ok((name, notes, is_public)) = sqlx::query_as::<_, (String, Option<String>, bool)>(
+        "SELECT name, notes, is_public FROM mixes WHERE id = ?",
     )
-    .bind(current_user.id)
-    .bind(ledger_id)
-    .bind(&name)
-    .bind(&notes_opt)
-    .bind(is_public)
-    .execute(&state.db)
-    .await;
-
-    let mix_id = match result {
-        Ok(res) => res.last_insert_rowid(),
-        Err(_) => {
-            return MixNewTemplate {
-                display_name: current_user.display_name,
-                current_user_id: current_user.id,
-                current_user_avatar: current_user.avatar_image_path.clone(),
-                error: Some("同名のミックスが既に登録されています。".to_string()),
-                flavor_options: load_flavor_options(&state, ledger_id).await,
-            }
-            .into_response()
-        }
+    .bind(id)
+    .fetch_one(&state.db)
+    .await
+    else {
+        return Redirect::to("/mixes").into_response();
     };
+    let mut input = MixFormInput {
+        name,
+        notes: notes.unwrap_or_default(),
+        is_private: !is_public,
+        ..Default::default()
+    };
+    let items = sqlx::query_as::<_, (i64, Option<f64>, Option<f64>)>(
+        "SELECT flavor_id, ratio_percent, grams FROM mix_flavors WHERE mix_id = ? ORDER BY rowid",
+    )
+    .bind(id)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+    for (flavor_id, ratio, grams) in items {
+        input.flavor_ids.push(flavor_id);
+        if let Some(r) = ratio {
+            input.ratios.insert(flavor_id, r.to_string());
+        }
+        if let Some(g) = grams {
+            input.grams.insert(flavor_id, g.to_string());
+        }
+    }
+    render_form(&state, current_user, ledger_id, Some(id), input, None).await
+}
 
-    for flavor_id in flavor_ids {
-        let ratio = ratios.get(&flavor_id).copied();
-        let gram_amount = grams.get(&flavor_id).copied();
-        let _ = sqlx::query(
-            "INSERT OR IGNORE INTO mix_flavors (mix_id, flavor_id, ratio_percent, grams) VALUES (?, ?, ?, ?)",
-        )
-        .bind(mix_id)
-        .bind(flavor_id)
-        .bind(ratio)
-        .bind(gram_amount)
+async fn update(
+    current_user: CurrentUser,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    multipart: Multipart,
+) -> askama_axum::Response {
+    let Some(ledger_id) = owned_mix_ledger(&state, id, current_user.id).await else {
+        return Redirect::to("/mixes").into_response();
+    };
+    let input = read_form(multipart).await;
+    match validate_and_save(&state, current_user.id, ledger_id, Some(id), &input).await {
+        Ok(id) => Redirect::to(&format!("/mixes/{id}")).into_response(),
+        Err(e) => render_form(&state, current_user, ledger_id, Some(id), input, Some(e)).await,
+    }
+}
+
+async fn delete(
+    current_user: CurrentUser,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> impl IntoResponse {
+    let _ = sqlx::query("DELETE FROM mixes WHERE id = ? AND owner_user_id = ?")
+        .bind(id)
+        .bind(current_user.id)
         .execute(&state.db)
         .await;
-    }
-
-    Redirect::to(&format!("/mixes/{mix_id}")).into_response()
+    Redirect::to("/mixes")
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -417,6 +631,43 @@ struct MixFlavorRow {
     box_image_path: Option<String>,
     ratio_percent: Option<f64>,
     grams: Option<f64>,
+}
+
+struct MixSegment {
+    /// 1〜8。9種類目以降は0（共通のグレー）。
+    color: usize,
+    name: String,
+    percent: f64,
+}
+
+/// 配合バーの内訳。割合(%)があればそれを、無ければ使用量(g)の比率を使う。
+fn mix_segments(flavors: &[MixFlavorRow]) -> Vec<MixSegment> {
+    let use_ratio = flavors.iter().any(|f| f.ratio_percent.is_some());
+    let values: Vec<f64> = flavors
+        .iter()
+        .map(|f| if use_ratio { f.ratio_percent } else { f.grams }.unwrap_or(0.0))
+        .collect();
+    // 割合の合計が100%未満なら、余りは空白のまま見せる。
+    let sum = values.iter().sum::<f64>();
+    let total = if use_ratio { sum.max(100.0) } else { sum };
+    flavors
+        .iter()
+        .zip(values)
+        .enumerate()
+        .filter(|(_, (_, v))| *v > 0.0)
+        .map(|(i, (f, v))| MixSegment {
+            color: if i < 8 { i + 1 } else { 0 },
+            name: f.name.clone(),
+            percent: v / total * 100.0,
+        })
+        .collect()
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+struct MakeLogRow {
+    id: i64,
+    made_on: String,
+    item_count: i64,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -442,6 +693,7 @@ struct MixShowTemplate {
     display_name: String,
     current_user_id: i64,
     current_user_avatar: Option<String>,
+    current_user_is_admin: bool,
     id: i64,
     name: String,
     owner_user_id: i64,
@@ -451,6 +703,9 @@ struct MixShowTemplate {
     avg_star_filled: [bool; 5],
     your_star_filled: [bool; 5],
     flavors: Vec<MixFlavorRow>,
+    segments: Vec<MixSegment>,
+    make_logs: Vec<MakeLogRow>,
+    today: String,
     comments: Vec<CommentView>,
     is_owner: bool,
     is_public: bool,
@@ -459,6 +714,7 @@ struct MixShowTemplate {
 async fn show(
     current_user: CurrentUser,
     State(state): State<AppState>,
+    session: Session,
     Path(id): Path<i64>,
 ) -> impl IntoResponse {
     let mix = sqlx::query_as::<_, MixDetailRow>(
@@ -473,12 +729,15 @@ async fn show(
     let Some(mix) = mix else {
         return Redirect::to("/mixes").into_response();
     };
+    if !can_view_mix(&session, &state, current_user.id, id).await {
+        return Redirect::to("/mixes").into_response();
+    }
     let is_owner = mix.owner_user_id == current_user.id;
 
     let flavors = sqlx::query_as::<_, MixFlavorRow>(
         "SELECT f.id, f.name, f.box_image_path, mf.ratio_percent, mf.grams
          FROM mix_flavors mf JOIN flavors f ON f.id = mf.flavor_id
-         WHERE mf.mix_id = ? ORDER BY f.name",
+         WHERE mf.mix_id = ? ORDER BY mf.rowid",
     )
     .bind(id)
     .fetch_all(&state.db)
@@ -537,10 +796,26 @@ async fn show(
         })
         .collect();
 
+    let make_logs = sqlx::query_as::<_, MakeLogRow>(
+        "SELECT l.id, l.made_on,
+                (SELECT COUNT(*) FROM mix_make_log_items i WHERE i.log_id = l.id) AS item_count
+         FROM mix_make_logs l WHERE l.mix_id = ? ORDER BY l.made_on DESC, l.id DESC",
+    )
+    .bind(id)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+    let today = sqlx::query_as::<_, (String,)>("SELECT date('now', '+9 hours')")
+        .fetch_one(&state.db)
+        .await
+        .map(|(d,)| d)
+        .unwrap_or_default();
+
     MixShowTemplate {
         display_name: current_user.display_name,
         current_user_id: current_user.id,
         current_user_avatar: current_user.avatar_image_path.clone(),
+        current_user_is_admin: current_user.is_admin,
         id: mix.id,
         name: mix.name,
         owner_user_id: mix.owner_user_id,
@@ -549,12 +824,31 @@ async fn show(
         rating_count,
         avg_star_filled,
         your_star_filled,
+        segments: mix_segments(&flavors),
         flavors,
+        make_logs,
+        today,
         comments,
         is_owner,
         is_public: mix.is_public,
     }
     .into_response()
+}
+
+/// 本人、または共有URLを開いた人が見る公開ミックスだけを許可する。
+async fn can_view_mix(session: &Session, state: &AppState, viewer_id: i64, mix_id: i64) -> bool {
+    let row =
+        sqlx::query_as::<_, (i64, bool)>("SELECT owner_user_id, is_public FROM mixes WHERE id = ?")
+            .bind(mix_id)
+            .fetch_optional(&state.db)
+            .await
+            .ok()
+            .flatten();
+    match row {
+        Some((owner_id, _)) if owner_id == viewer_id => true,
+        Some((owner_id, true)) => access::can_view(session, state, viewer_id, owner_id).await,
+        _ => false,
+    }
 }
 
 async fn ensure_owner(state: &AppState, id: i64, owner_user_id: i64) -> bool {
@@ -576,11 +870,15 @@ pub struct RatingForm {
 async fn update_rating(
     current_user: CurrentUser,
     State(state): State<AppState>,
+    session: Session,
     Path(id): Path<i64>,
     Form(form): Form<RatingForm>,
 ) -> impl IntoResponse {
     if !(1..=5).contains(&form.rating) {
         return Redirect::to(&format!("/mixes/{id}"));
+    }
+    if !can_view_mix(&session, &state, current_user.id, id).await {
+        return Redirect::to("/mixes");
     }
     let _ = sqlx::query(
         "INSERT INTO mix_ratings (mix_id, user_id, rating) VALUES (?, ?, ?)
@@ -633,54 +931,113 @@ async fn update_visibility(
     }
     let _ =
         sqlx::query("UPDATE mixes SET is_public = ?, updated_at = datetime('now') WHERE id = ?")
-            .bind(form.is_public.is_some())
+            .bind(form.is_public.as_deref() == Some("1"))
             .bind(id)
             .execute(&state.db)
             .await;
     Redirect::to(&format!("/mixes/{id}"))
 }
 
-/// 「作った」操作: レシピの各フレーバーのグラム数を、容量(capacity_grams)が
+#[derive(Deserialize)]
+pub struct ConsumeForm {
+    #[serde(default)]
+    made_on: String,
+}
+
+/// 「作った」操作: 日付を履歴に残し、レシピの各フレーバーのグラム数を、容量(capacity_grams)が
 /// 設定されているフレーバーに限って在庫（remaining_percent）から差し引く。
 async fn consume(
     current_user: CurrentUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
+    Form(form): Form<ConsumeForm>,
 ) -> impl IntoResponse {
     if !ensure_owner(&state, id, current_user.id).await {
         return Redirect::to("/mixes");
     }
+    if let Err(e) = record_make(&state, id, &form.made_on).await {
+        tracing::error!("recording mix make failed: {e}");
+    }
+    Redirect::to(&format!("/mixes/{id}"))
+}
 
-    let rows = sqlx::query_as::<_, (i64, f64, Option<f64>, f64)>(
+async fn record_make(state: &AppState, mix_id: i64, made_on: &str) -> Result<(), sqlx::Error> {
+    let mut tx = state.db.begin().await?;
+    let log_id = sqlx::query(
+        "INSERT INTO mix_make_logs (mix_id, made_on)
+         VALUES (?, COALESCE(date(NULLIF(?, '')), date('now', '+9 hours')))",
+    )
+    .bind(mix_id)
+    .bind(made_on)
+    .execute(&mut *tx)
+    .await?
+    .last_insert_rowid();
+
+    let rows = sqlx::query_as::<_, (i64, f64, f64, f64)>(
         "SELECT f.id, mf.grams, f.capacity_grams, f.remaining_percent
          FROM mix_flavors mf JOIN flavors f ON f.id = mf.flavor_id
-         WHERE mf.mix_id = ? AND mf.grams IS NOT NULL",
+         WHERE mf.mix_id = ? AND mf.grams > 0 AND f.capacity_grams > 0",
     )
-    .bind(id)
-    .fetch_all(&state.db)
-    .await
-    .unwrap_or_default();
+    .bind(mix_id)
+    .fetch_all(&mut *tx)
+    .await?;
 
-    for (flavor_id, used_grams, capacity_grams, remaining_percent) in rows {
-        let Some(capacity) = capacity_grams else {
-            continue;
-        };
-        if capacity <= 0.0 {
-            continue;
-        }
-        let current_grams = capacity * remaining_percent / 100.0;
-        let new_grams = (current_grams - used_grams).clamp(0.0, capacity);
-        let new_percent = (new_grams / capacity) * 100.0;
-        let _ = sqlx::query(
-            "UPDATE flavors SET remaining_percent = ?, updated_at = datetime('now') WHERE id = ?",
+    for (flavor_id, grams, capacity, remaining) in rows {
+        // 在庫より多くは減らさない。取り消し時に戻しすぎないよう、実際に減らした量を記録する。
+        let used = (grams / capacity * 100.0).min(remaining);
+        sqlx::query(
+            "UPDATE flavors SET remaining_percent = MAX(0, remaining_percent - ?), updated_at = datetime('now') WHERE id = ?",
         )
-        .bind(new_percent)
+        .bind(used)
         .bind(flavor_id)
-        .execute(&state.db)
-        .await;
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "INSERT INTO mix_make_log_items (log_id, flavor_id, percent_used) VALUES (?, ?, ?)",
+        )
+        .bind(log_id)
+        .bind(flavor_id)
+        .bind(used)
+        .execute(&mut *tx)
+        .await?;
     }
+    tx.commit().await
+}
 
+/// 「作った」の取り消し: その回に減らした分を在庫へ戻し、履歴を消す。
+async fn undo_make(
+    current_user: CurrentUser,
+    State(state): State<AppState>,
+    Path((id, log_id)): Path<(i64, i64)>,
+) -> impl IntoResponse {
+    if !ensure_owner(&state, id, current_user.id).await {
+        return Redirect::to("/mixes");
+    }
+    if let Err(e) = revert_make(&state, id, log_id).await {
+        tracing::error!("undoing mix make failed: {e}");
+    }
     Redirect::to(&format!("/mixes/{id}"))
+}
+
+async fn revert_make(state: &AppState, mix_id: i64, log_id: i64) -> Result<(), sqlx::Error> {
+    let mut tx = state.db.begin().await?;
+    sqlx::query(
+        "UPDATE flavors
+         SET remaining_percent = MIN(100, remaining_percent + i.percent_used),
+             updated_at = datetime('now')
+         FROM mix_make_log_items i JOIN mix_make_logs l ON l.id = i.log_id
+         WHERE i.flavor_id = flavors.id AND l.id = ? AND l.mix_id = ?",
+    )
+    .bind(log_id)
+    .bind(mix_id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("DELETE FROM mix_make_logs WHERE id = ? AND mix_id = ?")
+        .bind(log_id)
+        .bind(mix_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await
 }
 
 #[derive(Deserialize)]
@@ -693,12 +1050,16 @@ pub struct CommentForm {
 async fn create_comment(
     current_user: CurrentUser,
     State(state): State<AppState>,
+    session: Session,
     Path(id): Path<i64>,
     Form(form): Form<CommentForm>,
 ) -> impl IntoResponse {
     let body = form.body.trim().to_string();
     if body.is_empty() {
         return Redirect::to(&format!("/mixes/{id}"));
+    }
+    if !can_view_mix(&session, &state, current_user.id, id).await {
+        return Redirect::to("/mixes");
     }
     let visible = form.visible_to_others.is_some();
     let _ = sqlx::query(

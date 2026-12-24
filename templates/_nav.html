@@ -1,11 +1,13 @@
-<nav class="app-nav">
+<button type="button" class="nav-toggle" aria-label="メニューを開く" aria-expanded="false" aria-controls="app-nav">☰</button>
+<div class="nav-backdrop"></div>
+<nav class="app-nav" id="app-nav">
   <a href="/brands">ブランド</a>
   <a href="/flavors">フレーバー</a>
   <a href="/mixes">ミックス</a>
   <a href="/inventory">在庫管理</a>
   <a href="/ledgers">台帳</a>
   <a href="/taste-categories">味の系統</a>
-  <a href="/users">ユーザー一覧</a>
+  {% if current_user_is_admin %}<a href="/admin">管理</a>{% endif %}
   <a class="app-nav-user" href="/users/{{ current_user_id }}">
     {% if let Some(path) = current_user_avatar %}
     <img class="app-nav-avatar" src="/uploads/{{ path }}" alt="">

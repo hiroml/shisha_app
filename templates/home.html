@@ -5,33 +5,39 @@
 <section>
   <p>ようこそ、{{ display_name }} さん。（現在の台帳: {{ ledger_name }}）</p>
 
-  <h3>稼働状況</h3>
-  <div class="card-grid">
-    <div class="card">
-      <div class="card-body">
-        <div class="card-meta">ブランド数</div>
-        <div class="stat-number">{{ brand_count }}</div>
-      </div>
-    </div>
-    <div class="card">
-      <div class="card-body">
-        <div class="card-meta">フレーバー数</div>
-        <div class="stat-number">{{ flavor_count }}</div>
-      </div>
-    </div>
-    <div class="card">
-      <div class="card-body">
-        <div class="card-meta">ミックス数</div>
-        <div class="stat-number">{{ mix_count }}</div>
-      </div>
-    </div>
-    <div class="card">
-      <div class="card-body">
-        <div class="card-meta">残量少なめ（20%未満）</div>
-        <div class="stat-number">{{ low_stock_count }}</div>
-      </div>
-    </div>
+  <div class="stat-row">
+    <a class="card card-body" href="/brands"><span class="card-meta">ブランド</span><span class="stat-number">{{ brand_count }}</span></a>
+    <a class="card card-body" href="/flavors"><span class="card-meta">フレーバー</span><span class="stat-number">{{ flavor_count }}</span></a>
+    <a class="card card-body" href="/mixes"><span class="card-meta">ミックス</span><span class="stat-number">{{ mix_count }}</span></a>
+    <a class="card card-body" href="/inventory?sort=remaining"><span class="card-meta">残量少なめ</span><span class="stat-number">{{ low_stock_count }}</span></a>
   </div>
+
+  {% if flavor_count > 0 %}
+  <div class="chart-row">
+    <figure class="card card-body chart">
+      <figcaption>フレーバーの残量</figcaption>
+      <div class="stock-bar" aria-hidden="true">
+        {% if high_stock_count > 0 %}<span class="stock-high" style="flex-grow: {{ high_stock_count }}" title="50%以上: {{ high_stock_count }}種類"></span>{% endif %}
+        {% if mid_stock_count > 0 %}<span class="stock-mid" style="flex-grow: {{ mid_stock_count }}" title="20〜50%: {{ mid_stock_count }}種類"></span>{% endif %}
+        {% if low_stock_count > 0 %}<span class="stock-low" style="flex-grow: {{ low_stock_count }}" title="20%未満: {{ low_stock_count }}種類"></span>{% endif %}
+      </div>
+      <ul class="chart-legend">
+        <li><span class="swatch stock-high"></span>十分（50%以上）<strong>{{ high_stock_count }}</strong></li>
+        <li><span class="swatch stock-mid"></span>半分以下（20〜50%）<strong>{{ mid_stock_count }}</strong></li>
+        <li><span class="swatch stock-low"></span>少なめ（20%未満）<strong>{{ low_stock_count }}</strong></li>
+      </ul>
+    </figure>
+    <figure class="card card-body chart">
+      <figcaption>種類別のフレーバー数</figcaption>
+      {% for bar in kind_bars %}
+      <div class="kind-bar" title="{{ bar.label }}: {{ bar.count }}種類">
+        <span>{{ bar.label }}</span>
+        <span class="kind-bar-track"><span class="kind-bar-fill" style="width: {{ bar.width }}%"></span><strong>{{ bar.count }}</strong></span>
+      </div>
+      {% endfor %}
+    </figure>
+  </div>
+  {% endif %}
 
   <h3>最近の更新</h3>
   <div class="card-grid">
@@ -52,24 +58,47 @@
     {% endif %}
   </div>
 
-  <h3>おすすめフレーバー（まだ評価していないもの）</h3>
+  <h3>ミックスでよく使うフレーバー</h3>
   <div class="card-grid">
-    {% for flavor in recommended_flavors %}
+    {% for flavor in often_used %}
     <a class="card" href="/flavors/{{ flavor.id }}">
       {% if let Some(path) = flavor.box_image_path %}
       <img class="card-image" src="/uploads/{{ path }}" alt="{{ flavor.name }}">
       {% else %}
       <div class="card-image card-image--placeholder">{{ flavor.name }}</div>
       {% endif %}
-      <div class="card-body">{{ flavor.name }}</div>
+      <div class="card-body">
+        <div>{{ flavor.name }}</div>
+        <div class="card-meta">{{ flavor.brand_name }} / {{ flavor.mix_count }}件のミックス</div>
+      </div>
     </a>
     {% endfor %}
-    {% if recommended_flavors.is_empty() %}
-    <p>おすすめできるフレーバーがありません。</p>
+    {% if often_used.is_empty() %}
+    <p>ミックスを登録すると、よく使うフレーバーが表示されます。</p>
     {% endif %}
   </div>
 
-  <h3>評価ランキング（全ユーザー）</h3>
+  <h3>まだミックスに使っていないフレーバー</h3>
+  <div class="card-grid">
+    {% for flavor in unused %}
+    <a class="card" href="/flavors/{{ flavor.id }}">
+      {% if let Some(path) = flavor.box_image_path %}
+      <img class="card-image" src="/uploads/{{ path }}" alt="{{ flavor.name }}">
+      {% else %}
+      <div class="card-image card-image--placeholder">{{ flavor.name }}</div>
+      {% endif %}
+      <div class="card-body">
+        <div>{{ flavor.name }}</div>
+        <div class="card-meta">{{ flavor.brand_name }}</div>
+      </div>
+    </a>
+    {% endfor %}
+    {% if unused.is_empty() %}
+    <p>すべてのフレーバーをミックスに使っています。</p>
+    {% endif %}
+  </div>
+
+  <h3>評価ランキング（この台帳）</h3>
   <div class="card-grid">
     <div class="card">
       <div class="card-body">
@@ -99,26 +128,30 @@
     </div>
   </div>
 
-  <h3>掲示板</h3>
-  <form method="post" action="/posts" class="auth-form">
-    <textarea name="body" placeholder="シーシャに関する投稿をどうぞ" required></textarea>
-    <button class="button" type="submit">投稿する</button>
-  </form>
-  <div class="comments">
-    {% for post in posts %}
-    <div class="comment">
-      <div class="comment-meta">{{ post.display_name }}<span class="card-meta">{{ post.created_at }}</span></div>
-      <p>{{ post.body }}</p>
-      {% if post.is_mine %}
-      <form method="post" action="/posts/{{ post.id }}/delete" class="inline-form">
-        <button type="submit">削除</button>
-      </form>
+  <div class="news-row">
+    <div>
+      <h3>アップデート情報</h3>
+      {% for entry in changelog %}
+      <details class="comment" {% if loop.first %}open{% endif %}>
+        <summary><strong>{{ entry.title }}</strong> <span class="card-meta">{{ entry.created_on }}</span></summary>
+        <p>{{ entry.body }}</p>
+      </details>
+      {% endfor %}
+      {% if changelog.is_empty() %}
+      <p>まだ記録がありません。</p>
       {% endif %}
     </div>
-    {% endfor %}
-    {% if posts.is_empty() %}
-    <p>まだ投稿がありません。</p>
-    {% endif %}
+    <div id="requests">
+      <h3>ほしい機能・要望を送る</h3>
+      {% if request_sent %}
+      <p class="notice" role="status">要望を送信しました。ありがとうございます。</p>
+      {% endif %}
+      <form method="post" action="/requests">
+        <textarea name="body" maxlength="2000" placeholder="例: フレーバーの賞味期限も記録したい" aria-label="要望" required></textarea>
+        <button class="button" type="submit">送信する</button>
+      </form>
+      <p class="card-meta">内容は管理者だけが確認できます。</p>
+    </div>
   </div>
 </section>
 {% endblock %}

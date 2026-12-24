@@ -3,9 +3,52 @@
     const path = window.location.pathname;
     document.querySelectorAll(".app-nav a").forEach((link) => {
       const href = link.getAttribute("href");
-      if (href && href !== "/" && path.startsWith(href)) {
+      if (href && href !== "/" && (path === href || path.startsWith(href + "/"))) {
         link.classList.add("active");
       }
     });
+
+    // スマホ用: 左から開くメニュー
+    const toggle = document.querySelector(".nav-toggle");
+    if (toggle) {
+      const root = document.documentElement;
+      const setOpen = (open) => {
+        root.classList.toggle("nav-open", open);
+        toggle.setAttribute("aria-expanded", String(open));
+        toggle.setAttribute("aria-label", open ? "メニューを閉じる" : "メニューを開く");
+      };
+      toggle.addEventListener("click", () => setOpen(!root.classList.contains("nav-open")));
+      document.querySelector(".nav-backdrop").addEventListener("click", () => setOpen(false));
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && root.classList.contains("nav-open")) {
+          setOpen(false);
+          toggle.focus();
+        }
+      });
+      // 「戻る」で復元されたページでメニューが開いたままにならないようにする。
+      window.addEventListener("pagehide", () => setOpen(false));
+    }
+
+    // 押し間違いを防ぐ確認
+    document.querySelectorAll("form[data-confirm]").forEach((form) => {
+      form.addEventListener("submit", (event) => {
+        if (!window.confirm(form.dataset.confirm)) event.preventDefault();
+      });
+    });
+
+    const shareUrl = document.querySelector("[data-share-url]");
+    if (shareUrl) {
+      shareUrl.value = window.location.origin + shareUrl.value;
+      const copy = document.querySelector("[data-copy-share]");
+      copy.addEventListener("click", async () => {
+        shareUrl.select();
+        try {
+          await navigator.clipboard.writeText(shareUrl.value);
+          copy.textContent = "コピーしました";
+        } catch {
+          copy.textContent = "選択中のURLをコピーしてください";
+        }
+      });
+    }
   });
 })();

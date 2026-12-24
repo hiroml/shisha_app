@@ -30,5 +30,36 @@
       </div>
     </div>
   </div>
+  <p><a class="button button--secondary" href="/users">ユーザー一覧を見る</a></p>
+
+  <h3>届いた要望</h3>
+  {% for r in requests %}
+  <div class="comment {% if r.is_done %}request--done{% endif %}">
+    <div class="comment-meta">{{ r.display_name }}<span>{{ r.created_on }}</span>{% if r.is_done %}<span class="comment-hidden-badge">対応済み</span>{% endif %}</div>
+    <p>{{ r.body }}</p>
+    <form method="post" action="/admin/requests/{{ r.id }}/toggle" class="inline-form">
+      <button type="submit" class="button button--secondary button--small">{% if r.is_done %}未対応に戻す{% else %}対応済みにする{% endif %}</button>
+    </form>
+  </div>
+  {% endfor %}
+  {% if requests.is_empty() %}
+  <p>まだ要望は届いていません。</p>
+  {% endif %}
+
+  <h3>変更記録を追加</h3>
+  <form method="post" action="/admin/changelog" class="auth-form">
+    <label>タイトル <input type="text" name="title" required></label>
+    <label>内容 <textarea name="body"></textarea></label>
+    <button class="button" type="submit">追加する</button>
+  </form>
+  <h3>変更記録</h3>
+  {% for c in changelog %}
+  <div class="ledger-row">
+    <div class="ledger-row-main"><strong>{{ c.title }}</strong><span class="card-meta">{{ c.created_on }}</span></div>
+    <form method="post" action="/admin/changelog/{{ c.id }}/delete" class="inline-form" data-confirm="変更記録「{{ c.title }}」を削除しますか？">
+      <button type="submit" class="button button--danger button--small">削除</button>
+    </form>
+  </div>
+  {% endfor %}
 </section>
 {% endblock %}

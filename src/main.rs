@@ -1,4 +1,6 @@
+mod access;
 mod auth;
+mod brand_templates;
 pub mod db;
 mod image_upload;
 mod ledger;
@@ -6,11 +8,15 @@ mod models;
 mod routes;
 mod state;
 mod taste_category;
+#[cfg(test)]
+mod tests;
 
+use axum::extract::DefaultBodyLimit;
 use axum::Router;
 use std::net::SocketAddr;
 use tower_http::services::ServeDir;
 use tower_http::trace::TraceLayer;
+use tower_sessions::cookie::SameSite;
 use tower_sessions::{Expiry, SessionManagerLayer};
 use tower_sessions_sqlx_store::SqliteStore;
 
@@ -24,6 +30,22 @@ async fn main() {
     let upload_dir = std::env::var("UPLOAD_DIR").unwrap_or_else(|_| "data/uploads".to_string());
     std::fs::create_dir_all(&upload_dir).expect("failed to create upload dir");
 
+    let cookie_secure = std::env::var("COOKIE_SECURE")
+        .map(|v| v == "true")
+        .unwrap_or(false);
+    let app = build_app(pool, upload_dir, cookie_secure).await;
+
+    let addr: SocketAddr = std::env::var("BIND_ADDR")
+        .unwrap_or_else(|_| "0.0.0.0:3000".to_string())
+        .parse()
+        .expect("invalid BIND_ADDR");
+
+    tracing::info!("listening on {addr}");
+    let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
+    axum::serve(listener, app).await.unwrap();
+}
+
+async fn build_app(pool: sqlx::SqlitePool, upload_dir: String, cookie_secure: bool) -> Router {
     let state = state::AppState {
         db: pool.clone(),
         upload_dir: upload_dir.clone(),
@@ -35,15 +57,14 @@ async fn main() {
         .await
         .expect("failed to run session store migration");
 
-    let cookie_secure = std::env::var("COOKIE_SECURE")
-        .map(|v| v == "true")
-        .unwrap_or(false);
-
     let session_layer = SessionManagerLayer::new(session_store)
         .with_secure(cookie_secure)
+        // 共有URLをLINE等の外部アプリから開いたときもログイン状態を維持する。
+        // LaxでもクロスサイトのPOSTにはCookieが付かない。
+        .with_same_site(SameSite::Lax)
         .with_expiry(Expiry::OnInactivity(time::Duration::days(30)));
 
-    let app = Router::new()
+    Router::new()
         .merge(routes::health::router())
         .merge(routes::home::router())
         .merge(routes::auth::router())
@@ -57,16 +78,9 @@ async fn main() {
         .merge(routes::taste_categories::router())
         .nest_service("/static", ServeDir::new("static"))
         .nest_service("/uploads", ServeDir::new(upload_dir))
+        // 画像は5MBまで許可する（axumの既定は2MB）。フォームの他項目の分だけ余裕を持たせる。
+        .layer(DefaultBodyLimit::max(6 * 1024 * 1024))
         .with_state(state)
         .layer(session_layer)
-        .layer(TraceLayer::new_for_http());
-
-    let addr: SocketAddr = std::env::var("BIND_ADDR")
-        .unwrap_or_else(|_| "0.0.0.0:3000".to_string())
-        .parse()
-        .expect("invalid BIND_ADDR");
-
-    tracing::info!("listening on {addr}");
-    let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
-    axum::serve(listener, app).await.unwrap();
+        .layer(TraceLayer::new_for_http())
 }

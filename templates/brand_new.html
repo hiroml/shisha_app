@@ -7,36 +7,7 @@
   {% if let Some(message) = error %}
   <p class="error">{{ message }}</p>
   {% endif %}
-  <details class="edit-panel">
-    <summary>有名ブランドから選ぶ（任意）</summary>
-    <p class="dropzone-label">選択すると下のブランド名・主な種別に自動入力されます。</p>
-    <div class="brand-template-group">
-      <p class="card-meta">ノンニコチン</p>
-      <div class="tag-toggle">
-        {% for b in brand_templates_non_nicotine %}
-        <button type="button" class="brand-template-btn" data-name="{{ b }}" data-kind="non_nicotine">{{ b }}</button>
-        {% endfor %}
-      </div>
-      <p class="card-meta">ブロンド</p>
-      <div class="tag-toggle">
-        {% for b in brand_templates_blonde %}
-        <button type="button" class="brand-template-btn" data-name="{{ b }}" data-kind="blonde">{{ b }}</button>
-        {% endfor %}
-      </div>
-      <p class="card-meta">ダーク</p>
-      <div class="tag-toggle">
-        {% for b in brand_templates_dark %}
-        <button type="button" class="brand-template-btn" data-name="{{ b }}" data-kind="dark">{{ b }}</button>
-        {% endfor %}
-      </div>
-      <p class="card-meta">シガー</p>
-      <div class="tag-toggle">
-        {% for b in brand_templates_cigar %}
-        <button type="button" class="brand-template-btn" data-name="{{ b }}" data-kind="cigar">{{ b }}</button>
-        {% endfor %}
-      </div>
-    </div>
-  </details>
+  <p class="card-meta">有名ブランドは<a href="/brands">ブランド一覧</a>からワンクリックで追加できます。</p>
   <form method="post" action="/brands" enctype="multipart/form-data" id="brand-new-form">
     <label>
       ブランド名
@@ -72,13 +43,4 @@
     <button type="submit">追加する</button>
   </form>
 </section>
-<script>
-  document.querySelectorAll('.brand-template-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      document.getElementById('brand-name-input').value = btn.dataset.name;
-      const radio = document.getElementById('brand-kind-' + btn.dataset.kind);
-      if (radio) radio.checked = true;
-    });
-  });
-</script>
 {% endblock %}

@@ -41,6 +41,7 @@
     </label>
     <button class="button" type="submit">検索</button>
   </form>
+  <p class="result-count" role="status">該当するミックス: {{ mixes.len() }}件</p>
   <div class="card-grid">
     {% for mix in mixes %}
     <a class="card" href="/mixes/{{ mix.id }}">

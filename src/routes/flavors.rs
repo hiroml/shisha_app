@@ -1,3 +1,4 @@
+use crate::access;
 use crate::auth::CurrentUser;
 use crate::image_upload::save_uploaded_image;
 use crate::ledger::{self, LedgerOption};
@@ -90,6 +91,7 @@ struct FlavorsListTemplate {
     display_name: String,
     current_user_id: i64,
     current_user_avatar: Option<String>,
+    current_user_is_admin: bool,
     flavors: Vec<FlavorListItem>,
     q: String,
     kind_options: Vec<KindOption>,
@@ -111,6 +113,9 @@ async fn list(
 ) -> impl IntoResponse {
     let target_user_id = query.user_id.unwrap_or(current_user.id);
     let is_own = target_user_id == current_user.id;
+    if !access::can_view(&session, &state, current_user.id, target_user_id).await {
+        return Redirect::to("/").into_response();
+    }
     let target_ledger_id =
         ledger::resolve_target_ledger_id(&session, &state, target_user_id, is_own, query.ledger_id)
             .await;
@@ -199,6 +204,7 @@ async fn list(
         display_name: current_user.display_name,
         current_user_id: current_user.id,
         current_user_avatar: current_user.avatar_image_path.clone(),
+        current_user_is_admin: current_user.is_admin,
         flavors,
         q: query.q,
         kind_options,
@@ -211,6 +217,7 @@ async fn list(
         is_own,
         ledger_switch_redirect: "/flavors",
     }
+    .into_response()
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -260,6 +267,7 @@ struct FlavorNewTemplate {
     display_name: String,
     current_user_id: i64,
     current_user_avatar: Option<String>,
+    current_user_is_admin: bool,
     error: Option<String>,
     name: String,
     reading: String,
@@ -334,6 +342,7 @@ async fn new_form(
         display_name: current_user.display_name,
         current_user_id: current_user.id,
         current_user_avatar: current_user.avatar_image_path.clone(),
+        current_user_is_admin: current_user.is_admin,
         error: None,
         name: String::new(),
         reading: String::new(),
@@ -360,6 +369,7 @@ async fn flavor_new_error(
         display_name: current_user.display_name.clone(),
         current_user_id: current_user.id,
         current_user_avatar: current_user.avatar_image_path.clone(),
+        current_user_is_admin: current_user.is_admin,
         error: Some(message),
         name: input.name.clone(),
         reading: input.reading.clone(),
@@ -585,6 +595,7 @@ struct FlavorShowTemplate {
     display_name: String,
     current_user_id: i64,
     current_user_avatar: Option<String>,
+    current_user_is_admin: bool,
     id: i64,
     name: String,
     owner_user_id: i64,
@@ -593,6 +604,7 @@ struct FlavorShowTemplate {
     box_image_path: Option<String>,
     reading: Option<String>,
     kind_label: &'static str,
+    remaining_percent: f64,
     remaining_percent_rounded: i64,
     remaining_band: &'static str,
     avg_rating: Option<f64>,
@@ -614,6 +626,7 @@ struct FlavorShowTemplate {
 async fn show(
     current_user: CurrentUser,
     State(state): State<AppState>,
+    session: Session,
     Path(id): Path<i64>,
     Query(query): Query<ShowQuery>,
 ) -> impl IntoResponse {
@@ -632,6 +645,9 @@ async fn show(
     };
 
     let is_owner = flavor.owner_user_id == current_user.id;
+    if !access::can_view(&session, &state, current_user.id, flavor.owner_user_id).await {
+        return Redirect::to("/flavors").into_response();
+    }
 
     let brand_name = sqlx::query_as::<_, (String,)>("SELECT name FROM brands WHERE id = ?")
         .bind(flavor.brand_id)
@@ -688,9 +704,10 @@ async fn show(
     let mixes = sqlx::query_as::<_, MixUsage>(
         "SELECT m.id, m.name, mf.ratio_percent
          FROM mix_flavors mf JOIN mixes m ON m.id = mf.mix_id
-         WHERE mf.flavor_id = ? ORDER BY m.name",
+         WHERE mf.flavor_id = ? AND (m.is_public = 1 OR m.owner_user_id = ?) ORDER BY m.name",
     )
     .bind(id)
+    .bind(current_user.id)
     .fetch_all(&state.db)
     .await
     .unwrap_or_default();
@@ -712,6 +729,7 @@ async fn show(
         display_name: current_user.display_name,
         current_user_id: current_user.id,
         current_user_avatar: current_user.avatar_image_path.clone(),
+        current_user_is_admin: current_user.is_admin,
         id: flavor.id,
         name: flavor.name,
         owner_user_id: flavor.owner_user_id,
@@ -722,6 +740,7 @@ async fn show(
         kind_label: FlavorKind::from_str_opt(&flavor.flavor_kind)
             .map(|k| k.label_ja())
             .unwrap_or("-"),
+        remaining_percent: flavor.remaining_percent,
         remaining_percent_rounded: flavor.remaining_percent.round() as i64,
         remaining_band: remaining_band(flavor.remaining_percent),
         avg_rating,
@@ -785,11 +804,24 @@ pub struct RatingForm {
 async fn update_rating(
     current_user: CurrentUser,
     State(state): State<AppState>,
+    session: Session,
     Path(id): Path<i64>,
     Form(form): Form<RatingForm>,
 ) -> impl IntoResponse {
     if !(1..=5).contains(&form.rating) {
         return Redirect::to(&format!("/flavors/{id}?tab=rating"));
+    }
+    let owner = sqlx::query_as::<_, (i64,)>("SELECT owner_user_id FROM flavors WHERE id = ?")
+        .bind(id)
+        .fetch_optional(&state.db)
+        .await
+        .ok()
+        .flatten();
+    let Some((owner_id,)) = owner else {
+        return Redirect::to("/flavors");
+    };
+    if !access::can_view(&session, &state, current_user.id, owner_id).await {
+        return Redirect::to("/flavors");
     }
     let _ = sqlx::query(
         "INSERT INTO flavor_ratings (flavor_id, user_id, rating) VALUES (?, ?, ?)
@@ -843,6 +875,7 @@ struct FlavorEditTemplate {
     display_name: String,
     current_user_id: i64,
     current_user_avatar: Option<String>,
+    current_user_is_admin: bool,
     id: i64,
     name: String,
     box_image_path: Option<String>,
@@ -888,6 +921,7 @@ async fn edit_form(
         display_name: current_user.display_name,
         current_user_id: current_user.id,
         current_user_avatar: current_user.avatar_image_path.clone(),
+        current_user_is_admin: current_user.is_admin,
         id: flavor.id,
         name: flavor.name,
         box_image_path: flavor.box_image_path,
@@ -960,7 +994,11 @@ async fn update_details(
     let name_trimmed = name.trim();
     if !name_trimmed.is_empty() {
         if let Some(kind) = FlavorKind::from_str_opt(flavor_kind.trim()) {
-            let capacity_grams_opt: Option<f64> = capacity_grams.trim().parse().ok();
+            let capacity_grams_opt: Option<f64> = capacity_grams
+                .trim()
+                .parse()
+                .ok()
+                .filter(|g: &f64| g.is_finite() && *g > 0.0);
             let _ = sqlx::query(
                 "UPDATE flavors SET name = ?, reading = ?, flavor_kind = ?, capacity_grams = ?, updated_at = datetime('now') WHERE id = ?",
             )

@@ -34,39 +34,25 @@
           {% if taste_tag_labels.is_empty() %}未設定{% endif %}
         </p>
         <p>残量: {{ remaining_percent_rounded }}%{% if let Some(capacity) = capacity_grams_rounded %}（{{ remaining_grams_rounded }}g / {{ capacity }}g）{% endif %}</p>
+        {% if is_owner %}
+        <form method="post" action="/flavors/{{ id }}/remaining" class="stock-form" data-stock-form data-capacity="{% if let Some(capacity) = capacity_grams_rounded %}{{ capacity }}{% endif %}">
+          <p class="card-meta">バーをクリックまたはドラッグして、おおよその残量を選んでください。</p>
+          <input type="range" class="stock-slider battery--{{ remaining_band }}" name="percent" min="0" max="100" step="0.1" value="{{ remaining_percent }}" style="--fill: {{ remaining_percent }}%" aria-label="残量">
+          <div class="stock-scale" aria-hidden="true"><span>0</span><span>50%</span><span>100%</span></div>
+          <div class="stock-actions">
+            <button type="button" class="button button--secondary" data-stock-step="-1" aria-label="少し減らす">−</button>
+            <output>{{ remaining_percent_rounded }}%</output>
+            <button type="button" class="button button--secondary" data-stock-step="1" aria-label="少し増やす">＋</button>
+            <button class="button" type="submit">残量を更新</button>
+          </div>
+          {% if capacity_grams_rounded.is_none() %}
+          <p class="card-meta">「編集」で満タン時のグラム数を設定すると、gでも表示されます。</p>
+          {% endif %}
+        </form>
+        {% else %}
         <div class="battery battery--{{ remaining_band }} battery--large">
           <div class="battery-fill" style="width: {{ remaining_percent_rounded }}%"></div>
         </div>
-        {% if is_owner %}
-        {% if let Some(capacity) = capacity_grams_rounded %}
-        <form method="post" action="/flavors/{{ id }}/remaining" class="remaining-bar-form" id="remaining-grams-form">
-          <input type="number" id="remaining-grams-input" min="0" max="{{ capacity }}" step="1" value="{{ remaining_grams_rounded }}">
-          <output>{{ remaining_grams_rounded }}g / {{ capacity }}g</output>
-          <input type="hidden" name="percent" id="remaining-percent-hidden" value="{{ remaining_percent_rounded }}">
-          <button class="button" type="submit">残量を更新</button>
-        </form>
-        <script>
-          (function () {
-            var gramsInput = document.getElementById('remaining-grams-input');
-            var hidden = document.getElementById('remaining-percent-hidden');
-            var output = gramsInput.nextElementSibling;
-            var capacity = {{ capacity }};
-            gramsInput.addEventListener('input', function () {
-              var g = parseFloat(gramsInput.value) || 0;
-              var pct = capacity > 0 ? Math.min(100, Math.max(0, (g / capacity) * 100)) : 0;
-              hidden.value = pct;
-              output.textContent = g + 'g / ' + capacity + 'g';
-            });
-          })();
-        </script>
-        {% else %}
-        <form method="post" action="/flavors/{{ id }}/remaining" class="remaining-bar-form">
-          <input type="range" name="percent" min="0" max="100" step="1" value="{{ remaining_percent_rounded }}"
-            oninput="this.nextElementSibling.textContent = this.value + '%'">
-          <output>{{ remaining_percent_rounded }}%</output>
-          <button class="button" type="submit">残量を更新</button>
-        </form>
-        {% endif %}
         {% endif %}
       </div>
       <div class="tab-panel">

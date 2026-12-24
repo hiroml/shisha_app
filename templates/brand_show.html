@@ -15,6 +15,9 @@
   {% if let Some(path) = brand.logo_image_path %}
   <img class="detail-image" src="/uploads/{{ path }}" alt="{{ brand.name }}のロゴ">
   {% endif %}
+  {% if let Some(reading) = brand.reading %}
+  <p>よみがな: {{ reading }}</p>
+  {% endif %}
   {% if let Some(region) = brand.region %}
   <p>地域: {{ region }}</p>
   {% endif %}

@@ -1,4 +1,6 @@
+use crate::access;
 use crate::auth::CurrentUser;
+use crate::brand_templates::{self, BrandTemplate, BRAND_TEMPLATES};
 use crate::image_upload::save_uploaded_image;
 use crate::ledger::{self, LedgerOption};
 use crate::models::{empty_string_as_none, none_if_empty, Brand, FlavorKind};
@@ -7,8 +9,8 @@ use askama::Template;
 use askama_axum::IntoResponse;
 use axum::extract::{Multipart, Path, Query, State};
 use axum::response::Redirect;
-use axum::routing::get;
-use axum::Router;
+use axum::routing::{get, post};
+use axum::{Form, Router};
 use serde::Deserialize;
 use tower_sessions::Session;
 
@@ -16,6 +18,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/brands", get(list).post(create))
         .route("/brands/new", get(new_form))
+        .route("/brands/from-template", post(create_from_template))
         .route("/brands/:id", get(show))
         .route("/brands/:id/edit", get(edit_form).post(update))
 }
@@ -40,6 +43,7 @@ struct BrandsListTemplate {
     display_name: String,
     current_user_id: i64,
     current_user_avatar: Option<String>,
+    current_user_is_admin: bool,
     brands: Vec<Brand>,
     owner_display_name: Option<String>,
     q: String,
@@ -50,6 +54,56 @@ struct BrandsListTemplate {
     target_user_id: i64,
     target_ledger_id: i64,
     ledger_switch_redirect: &'static str,
+    template_groups: Vec<TemplateGroup>,
+    template_count: usize,
+}
+
+struct TemplateGroup {
+    label: &'static str,
+    templates: Vec<TemplateCard>,
+}
+
+struct TemplateCard {
+    template: &'static BrandTemplate,
+    logo_file_name: Option<String>,
+}
+
+/// まだ登録していない有名ブランドを種別ごとに返す。検索条件にも従う。
+async fn unregistered_templates(
+    state: &AppState,
+    user_id: i64,
+    q: &str,
+    region: &str,
+) -> Vec<TemplateGroup> {
+    let registered: Vec<String> =
+        sqlx::query_as::<_, (String,)>("SELECT name FROM brands WHERE owner_user_id = ?")
+            .bind(user_id)
+            .fetch_all(&state.db)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(n,)| n.to_lowercase())
+            .collect();
+    let q = q.to_lowercase();
+
+    FlavorKind::all()
+        .into_iter()
+        .map(|kind| TemplateGroup {
+            label: kind.label_ja(),
+            templates: BRAND_TEMPLATES
+                .iter()
+                .filter(|t| t.kind == kind)
+                .filter(|t| !registered.contains(&t.name.to_lowercase()))
+                .filter(|t| t.name.to_lowercase().contains(&q) || t.reading.contains(&q))
+                .filter(|t| t.region.contains(region))
+                .map(|template| TemplateCard {
+                    template,
+                    logo_file_name: template.logo_file_name(),
+                })
+                .collect(),
+        })
+        .filter(|g| !g.templates.is_empty())
+        .collect()
 }
 
 async fn list(
@@ -60,6 +114,9 @@ async fn list(
 ) -> impl IntoResponse {
     let target_user_id = query.user_id.unwrap_or(current_user.id);
     let is_own = target_user_id == current_user.id;
+    if !access::can_view(&session, &state, current_user.id, target_user_id).await {
+        return Redirect::to("/").into_response();
+    }
     let target_ledger_id =
         ledger::resolve_target_ledger_id(&session, &state, target_user_id, is_own, query.ledger_id)
             .await;
@@ -99,10 +156,19 @@ async fn list(
             .map(|(n,)| n)
     };
 
+    let template_groups = if is_own {
+        unregistered_templates(&state, current_user.id, &q_trim, &region_trim).await
+    } else {
+        Vec::new()
+    };
+
+    let template_count = template_groups.iter().map(|g| g.templates.len()).sum();
+
     BrandsListTemplate {
         display_name: current_user.display_name,
         current_user_id: current_user.id,
         current_user_avatar: current_user.avatar_image_path,
+        current_user_is_admin: current_user.is_admin,
         brands,
         owner_display_name,
         q: query.q,
@@ -113,6 +179,69 @@ async fn list(
         target_user_id,
         target_ledger_id,
         ledger_switch_redirect: "/brands",
+        template_groups,
+        template_count,
+    }
+    .into_response()
+}
+
+#[derive(Deserialize)]
+pub struct FromTemplateForm {
+    slug: String,
+    #[serde(default)]
+    pick_for: String,
+}
+
+async fn create_from_template(
+    current_user: CurrentUser,
+    State(state): State<AppState>,
+    session: Session,
+    Form(form): Form<FromTemplateForm>,
+) -> impl IntoResponse {
+    let Some(template) = brand_templates::find(&form.slug) else {
+        return Redirect::to("/brands");
+    };
+    let existing = sqlx::query_as::<_, (i64,)>(
+        "SELECT id FROM brands WHERE owner_user_id = ? AND name = ? COLLATE NOCASE",
+    )
+    .bind(current_user.id)
+    .bind(template.name)
+    .fetch_optional(&state.db)
+    .await
+    .ok()
+    .flatten();
+
+    let brand_id = match existing {
+        Some((id,)) => id,
+        None => {
+            let ledger_id = ledger::active_ledger_id(&session, &state, current_user.id).await;
+            let result = sqlx::query(
+                "INSERT INTO brands (owner_user_id, ledger_id, name, logo_image_path, region, reading, primary_kind, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(current_user.id)
+            .bind(ledger_id)
+            .bind(template.name)
+            .bind(template.copy_logo(&state.upload_dir))
+            .bind(none_if_empty(template.region))
+            .bind(none_if_empty(template.reading))
+            .bind(template.kind.as_str())
+            .bind(none_if_empty(template.description))
+            .execute(&state.db)
+            .await;
+            match result {
+                Ok(res) => res.last_insert_rowid(),
+                Err(e) => {
+                    tracing::warn!("brand template creation failed: {e}");
+                    return Redirect::to("/brands");
+                }
+            }
+        }
+    };
+
+    if form.pick_for == "flavor" {
+        Redirect::to(&format!("/flavors/new?brand_id={brand_id}"))
+    } else {
+        Redirect::to(&format!("/brands/{brand_id}"))
     }
 }
 
@@ -133,44 +262,19 @@ fn brand_kind_options(selected_kind: &str) -> Vec<BrandKindOption> {
         .collect()
 }
 
-const BRAND_TEMPLATES_NON_NICOTINE: [&str; 4] = ["korodo", "Chabacco", "starline", "tombacco"];
-const BRAND_TEMPLATES_BLONDE: [&str; 16] = [
-    "Al Fakher",
-    "Mazaya",
-    "Al Waha",
-    "Afzal",
-    "Starbuzz",
-    "Fumari",
-    "Social Smoke",
-    "dozaj",
-    "debaj",
-    "oduman",
-    "Golden Layalina",
-    "khaleej",
-    "royal smokin",
-    "alfakhama",
-    "LIRRA",
-    "MARAKI",
-];
-const BRAND_TEMPLATES_DARK: [&str; 5] = ["DARKSIDE", "DOZAJ BLACK", "KISMET", "MEZZA", "DEUS"];
-const BRAND_TEMPLATES_CIGAR: [&str; 2] = ["KRAKEN", "Bonche"];
-
 #[derive(Template)]
 #[template(path = "brand_new.html")]
 struct BrandNewTemplate {
     display_name: String,
     current_user_id: i64,
     current_user_avatar: Option<String>,
+    current_user_is_admin: bool,
     error: Option<String>,
     name: String,
     region: String,
     reading: String,
     description: String,
     kind_options: Vec<BrandKindOption>,
-    brand_templates_non_nicotine: &'static [&'static str],
-    brand_templates_blonde: &'static [&'static str],
-    brand_templates_dark: &'static [&'static str],
-    brand_templates_cigar: &'static [&'static str],
 }
 
 async fn new_form(current_user: CurrentUser) -> impl IntoResponse {
@@ -178,16 +282,13 @@ async fn new_form(current_user: CurrentUser) -> impl IntoResponse {
         display_name: current_user.display_name,
         current_user_id: current_user.id,
         current_user_avatar: current_user.avatar_image_path,
+        current_user_is_admin: current_user.is_admin,
         error: None,
         name: String::new(),
         region: String::new(),
         reading: String::new(),
         description: String::new(),
         kind_options: brand_kind_options(""),
-        brand_templates_non_nicotine: &BRAND_TEMPLATES_NON_NICOTINE,
-        brand_templates_blonde: &BRAND_TEMPLATES_BLONDE,
-        brand_templates_dark: &BRAND_TEMPLATES_DARK,
-        brand_templates_cigar: &BRAND_TEMPLATES_CIGAR,
     }
 }
 
@@ -248,16 +349,13 @@ async fn create(
                 display_name: current_user.display_name.clone(),
                 current_user_id: current_user.id,
                 current_user_avatar: current_user.avatar_image_path.clone(),
+                current_user_is_admin: current_user.is_admin,
                 error: Some(error),
                 kind_options: brand_kind_options(&primary_kind),
                 name,
                 region,
                 reading,
                 description,
-                brand_templates_non_nicotine: &BRAND_TEMPLATES_NON_NICOTINE,
-                brand_templates_blonde: &BRAND_TEMPLATES_BLONDE,
-                brand_templates_dark: &BRAND_TEMPLATES_DARK,
-                brand_templates_cigar: &BRAND_TEMPLATES_CIGAR,
             }
         };
 
@@ -335,6 +433,7 @@ struct BrandShowTemplate {
     display_name: String,
     current_user_id: i64,
     current_user_avatar: Option<String>,
+    current_user_is_admin: bool,
     brand: Brand,
     flavors: Vec<FlavorSummary>,
     is_owner: bool,
@@ -343,6 +442,7 @@ struct BrandShowTemplate {
 async fn show(
     current_user: CurrentUser,
     State(state): State<AppState>,
+    session: Session,
     Path(id): Path<i64>,
 ) -> impl IntoResponse {
     let brand = sqlx::query_as::<_, Brand>(
@@ -359,6 +459,9 @@ async fn show(
     };
 
     let is_owner = brand.owner_user_id == current_user.id;
+    if !access::can_view(&session, &state, current_user.id, brand.owner_user_id).await {
+        return Redirect::to("/brands").into_response();
+    }
 
     let flavors = sqlx::query_as::<_, FlavorSummary>(
         "SELECT id, name, box_image_path, flavor_kind, remaining_percent FROM flavors WHERE brand_id = ? ORDER BY name",
@@ -372,6 +475,7 @@ async fn show(
         display_name: current_user.display_name,
         current_user_id: current_user.id,
         current_user_avatar: current_user.avatar_image_path,
+        current_user_is_admin: current_user.is_admin,
         brand,
         flavors,
         is_owner,
@@ -385,6 +489,7 @@ struct BrandEditTemplate {
     display_name: String,
     current_user_id: i64,
     current_user_avatar: Option<String>,
+    current_user_is_admin: bool,
     brand: Brand,
     kind_options: Vec<BrandKindOption>,
 }
@@ -415,6 +520,7 @@ async fn edit_form(
         display_name: current_user.display_name,
         current_user_id: current_user.id,
         current_user_avatar: current_user.avatar_image_path,
+        current_user_is_admin: current_user.is_admin,
         brand,
         kind_options,
     }
