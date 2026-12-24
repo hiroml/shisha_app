@@ -50,7 +50,7 @@ pub const BRAND_TEMPLATES: [BrandTemplate; 27] = [
         reading: "コロド",
         region: "トルコ",
         kind: FlavorKind::NonNicotine,
-        description: "茶葉をベースにした、タバコ葉・ニコチン不使用のブランド。フレーバーは約30種類。",
+        description: "茶葉とハイビスカスをベースにした、タバコ葉不使用のハーバルシーシャ。茶葉系の製品にはニコチンを添加したものもあるが、korodoは全フレーバーがニコチンフリーと公式に案内されている。赤りんごと青りんごにアニスを合わせたダブルアップルなど、フレーバーは約30種類。タバコの重さがなく、ニコチンを避けたい日や軽く楽しみたいときに選びやすい。",
     },
     BrandTemplate {
         slug: "chabacco",
@@ -58,7 +58,7 @@ pub const BRAND_TEMPLATES: [BrandTemplate; 27] = [
         reading: "チャバッコ",
         region: "ロシア",
         kind: FlavorKind::NonNicotine,
-        description: "中国茶をベースにしたタバコ葉不使用のブランド。ノンニコチンのMediumと、ニコチンを添加したStrongがあるため、パッケージの表記を確認してください。",
+        description: "ロシアのブランドで、中国茶をベースにしたタバコ葉不使用のシーシャ。茶葉を使うため、タバコ特有のクセが少なく、フレーバーの味が出やすい。ニコチンを含まないMediumと、ニコチンを添加したStrongがあるので、購入時や登録時はパッケージの表記を確認してください。ミックスのベースや味付けにも使いやすい。",
     },
     BrandTemplate {
         slug: "starline",
@@ -66,7 +66,7 @@ pub const BRAND_TEMPLATES: [BrandTemplate; 27] = [
         reading: "スターライン",
         region: "ロシア",
         kind: FlavorKind::NonNicotine,
-        description: "Daily Hookahを前身とする、DARKSIDE系列のライトなブランド。販売店ではバージニア葉を使ったタバコ製品として紹介されているため、ニコチンの有無はパッケージの表記を確認してください。",
+        description: "DARKSIDE系列の、ライトな吸い心地を狙ったロシアのブランドで、Daily Hookahを前身とする。DARKSIDE本体よりかなり軽く、はっきりした味を気軽に楽しめる。販売店ではバージニア葉を使ったタバコ製品として紹介されているため、ニコチンの有無はパッケージの表記を確認してください。",
     },
     BrandTemplate {
         slug: "tombacco",
@@ -74,7 +74,7 @@ pub const BRAND_TEMPLATES: [BrandTemplate; 27] = [
         reading: "トンバッコ",
         region: "インドネシア",
         kind: FlavorKind::NonNicotine,
-        description: "茶葉ベースでノンニコチンのHerbalラインを持つブランド。ほかにタバコ葉を使うWhiteline（ブロンド）とBlackline（ダーク）がある。",
+        description: "インドネシアのブランド。茶葉をベースにしたノンニコチンのHerbalラインのほか、タバコ葉を使うWhiteline（ブロンド）とBlackline（ダーク）があり、同じブランドの中で強さを選べる。ラインによってニコチンの有無と重さが大きく変わるので、登録するときはパッケージのライン名を確認し、フレーバーの種類を合わせてください。",
     },
     BrandTemplate {
         slug: "al-fakher",
@@ -82,7 +82,7 @@ pub const BRAND_TEMPLATES: [BrandTemplate; 27] = [
         reading: "アルファーヘル",
         region: "UAE",
         kind: FlavorKind::Blonde,
-        description: "1999年創業、世界100か国以上で販売される定番ブランド。ダブルアップルやグレープミントなど、伝統的なフレーバーが豊富。",
+        description: "1999年創業、UAEに拠点を置く世界最大級のシーシャブランド。100か国以上で販売され、フレーバーは100種類を超える。ダブルアップル、グレープミント、ミントなど中東の伝統的な味が充実していて、クセが少なく煙も出しやすい。単体でもミックスのベースでも使いやすく、初めての1つにも向いた定番。",
     },
     BrandTemplate {
         slug: "mazaya",
@@ -90,7 +90,7 @@ pub const BRAND_TEMPLATES: [BrandTemplate; 27] = [
         reading: "マザヤ",
         region: "ヨルダン",
         kind: FlavorKind::Blonde,
-        description: "2010年に登場したヨルダンのブランド。レモンミントなど、フルーツとミント系のフレーバーを展開する。",
+        description: "ヨルダンのAlzawrae社が2010年に立ち上げたブランド。フランス産の葉と自社製のハニーシロップを使い、葉のクセやニコチンは控えめで、フレーバーが前に出る。50種類以上の中でも、ダブルアップルは複数の種類を揃え、レモンミントやガムミント、グレープミントなどのミント系も人気。中東のラウンジらしい味を楽しめる。",
     },
     BrandTemplate {
         slug: "al-waha",
@@ -98,7 +98,7 @@ pub const BRAND_TEMPLATES: [BrandTemplate; 27] = [
         reading: "アルワハ",
         region: "中東",
         kind: FlavorKind::Blonde,
-        description: "中東の老舗ブランド。創業地と創業年は、ヨルダン（1993年）とエジプト（1972年）で資料が分かれている。",
+        description: "「オアシス」を意味する名前を持つ、中東の老舗ブランド。販売店ではヨルダン製と紹介され、フランス産の葉に糖蜜やはちみつを合わせている。ダブルアップル、グレープミント、スイカ、ピーチなどの定番のほか、トロピカル系のブレンドも展開する。吸い心地は軽めで、手頃な価格からミックス用としてもよく使われる。",
     },
     BrandTemplate {
         slug: "afzal",
@@ -106,7 +106,7 @@ pub const BRAND_TEMPLATES: [BrandTemplate; 27] = [
         reading: "アフザル",
         region: "インド",
         kind: FlavorKind::Blonde,
-        description: "インドのブランド。パンラスやボンベイナイトなど、スパイスやパン（キンマ）系の個性的なフレーバーで知られる。",
+        description: "老舗タバコ企業のSopariwala Exports系列が手がける、インドのブランド。インド産のタバコ葉に糖蜜と香料を合わせている。看板フレーバーは、キンマの葉とスパイスを使った「パンラス」。ボンベイパンマサラなど、ほかの国のブランドにはないインドらしい香りが揃う。少量を混ぜて、ミックスのアクセントに使うのも面白い。",
     },
     BrandTemplate {
         slug: "starbuzz",
@@ -114,7 +114,7 @@ pub const BRAND_TEMPLATES: [BrandTemplate; 27] = [
         reading: "スターバズ",
         region: "アメリカ",
         kind: FlavorKind::Blonde,
-        description: "2005年にカリフォルニアで創業。ブルーミストが代表作で、BoldやVintageなど複数のラインを持つ。",
+        description: "2005年にカリフォルニアで創業した、アメリカを代表するブランドの一つ。はっきりした甘さと強い香りが特徴で、ブルーベリー系に清涼感を合わせたブルーミストが代表作。定番ラインのほかに、味の濃いBoldや、熟成感のあるVintageなど複数のラインがある。香りが強いので、ミックスでは少なめから試すと調整しやすい。",
     },
     BrandTemplate {
         slug: "fumari",
@@ -122,7 +122,7 @@ pub const BRAND_TEMPLATES: [BrandTemplate; 27] = [
         reading: "フマリ",
         region: "アメリカ",
         kind: FlavorKind::Blonde,
-        description: "1997年にサンディエゴで創業。ホワイトグミベアなど、ジューシーで甘めのフレーバーが人気。",
+        description: "1997年にサンディエゴで創業したアメリカのブランド。バージニア葉を使い、しっとりとしてジューシーな質感と、わかりやすい甘さが特徴。果汁感のあるホワイトグミベアやアンブロシアが人気で、スパイスチャイやミントチョコレートチルなどデザート系も揃う。軽めで煙も出しやすく、甘いフレーバーが好きな人に向いている。",
     },
     BrandTemplate {
         slug: "social-smoke",
@@ -130,7 +130,7 @@ pub const BRAND_TEMPLATES: [BrandTemplate; 27] = [
         reading: "ソーシャルスモーク",
         region: "アメリカ",
         kind: FlavorKind::Blonde,
-        description: "2003年にテキサス州アーリントンで創業。2010年に自社製フレーバーを発売した。",
+        description: "2003年にテキサス州アーリントンで創業した、家族経営のアメリカのブランド。当初は他社製品の販売が中心だったが、約5年の開発を経て2010年に自社製のシーシャを発売した。フレーバーはすべて一から自社で開発し、着色料は使っていない。2012年からはヨーロッパにも展開し、2016年にはドイツに現地法人を設立している。",
     },
     BrandTemplate {
         slug: "dozaj",
@@ -138,7 +138,7 @@ pub const BRAND_TEMPLATES: [BrandTemplate; 27] = [
         reading: "ドザジ",
         region: "トルコ",
         kind: FlavorKind::Blonde,
-        description: "トルコのブランド。ClassicsやSpecialsなど、バージニア葉をベースにしたラインを展開する。",
+        description: "トルコのブランド。バージニア葉をベースにしたClassicsやSpecialsなどのラインがあり、フルーツやミントの定番から個性的なブレンドまで展開する。葉の風味としっかりした吸いごたえを持つダークリーフのDOZAJ BLACKも、このブランドのライン。種類によって強さが大きく違うため、登録するときはライン名を確認してください。",
     },
     BrandTemplate {
         slug: "debaj",
@@ -146,7 +146,7 @@ pub const BRAND_TEMPLATES: [BrandTemplate; 27] = [
         reading: "デバジ",
         region: "UAE",
         kind: FlavorKind::Blonde,
-        description: "UAEのブランド。グレープやミントなど中東の定番から、モダンなフレーバーまで幅広く展開する。",
+        description: "UAEのシーシャブランド。伝統的な味わいと新しい製法の両立を掲げ、バランスのよい味と長く続く香りを特徴としている。グレープやミントなどの中東の定番から、モダンなブレンドまで幅広く展開する。軽めのブロンドリーフなので、ダークリーフの強さが苦手な人でも試しやすく、日常使いにも向いている。",
     },
     BrandTemplate {
         slug: "oduman",
@@ -154,7 +154,7 @@ pub const BRAND_TEMPLATES: [BrandTemplate; 27] = [
         reading: "オドゥマン",
         region: "トルコ",
         kind: FlavorKind::Blonde,
-        description: "トルコのブランド。手吹きガラスのシーシャボトルでも知られる。",
+        description: "2014年にイスタンブールで生まれたトルコのブランド。運営会社は1979年から続く製造業の会社で、手吹きガラスとステンレスを組み合わせたシーシャボトルで世界的に知られる。携帯しやすい小型のMicroやN2など、器具のラインが豊富。シーシャ用のフレーバーも展開していて、同じブランドの器具と合わせて楽しめる。",
     },
     BrandTemplate {
         slug: "golden-layalina",
@@ -162,7 +162,7 @@ pub const BRAND_TEMPLATES: [BrandTemplate; 27] = [
         reading: "ゴールデンラヤリナ",
         region: "中東",
         kind: FlavorKind::Blonde,
-        description: "2003年からシーシャ用フレーバーを製造するLayalinaのライン。バージニア葉をベースにしている。",
+        description: "2003年からシーシャ用フレーバーを製造するLayalinaのライン。ブランド名はアラビア語で「私たちの夜」を意味する。バージニア葉に糖蜜を合わせた軽めの吸い心地で、Golden Layalinaにはチェリーアマレットなど、香りの豊かなブレンドがある。通常ラインにはダブルアップルやグレープミント、ピーチなどの定番が揃う。",
     },
     BrandTemplate {
         slug: "khaleej",
@@ -170,7 +170,7 @@ pub const BRAND_TEMPLATES: [BrandTemplate; 27] = [
         reading: "カリージ",
         region: "UAE",
         kind: FlavorKind::Blonde,
-        description: "UAEのブランド。ダブルアップル、グレープ、ガムミントなど、中東の定番フレーバーが中心。",
+        description: "UAEのブランドで、名前はアラビア語で「湾岸」を意味する。シーシャ好きが作るブランドとして、量産の効率よりも本格的な味と品質を重視すると公式に案内している。ダブルアップル、グレープ、ガムミントなど、中東で親しまれてきた定番フレーバーが中心。伝統的な味を落ち着いて楽しみたいときに向いている。",
     },
     BrandTemplate {
         slug: "royal-smokin",
@@ -178,7 +178,7 @@ pub const BRAND_TEMPLATES: [BrandTemplate; 27] = [
         reading: "ロイヤルスモーキン",
         region: "インド",
         kind: FlavorKind::Blonde,
-        description: "インドのブランド。バージニア葉を使用し、キウイブラストやスプリングウォーターなど30種類以上を展開する。",
+        description: "インドのブランド。バージニア葉を使った軽めのブロンドタイプで、キウイブラストやスプリングウォーターなど30種類以上のフレーバーを展開する。フルーツ系と清涼感のある味が揃っていて、単体でもミックスでも使いやすい。インドのブランドの中では、スパイスを前面に出すAfzalとは方向性の違う味を楽しめる。",
     },
     BrandTemplate {
         slug: "alfakhama",
@@ -186,7 +186,7 @@ pub const BRAND_TEMPLATES: [BrandTemplate; 27] = [
         reading: "アルファカマ",
         region: "UAE",
         kind: FlavorKind::Blonde,
-        description: "UAEのブランド（英字表記はAl Fakhamah）。煙の量と熱への強さが特徴とされ、20か国以上で販売されている。",
+        description: "UAEのブランドで、英字ではAl Fakhamahとも表記される。名前はアラビア語で「豪華さ」「壮麗さ」を意味する。煙の量が多く、熱に強いことが特徴とされ、20か国以上で販売されている。中東の定番から、Fire Bluzeのような清涼感やベリーを思わせるモダンな名前のブレンドまで展開している。名前の似たAl Fakherとは別のブランド。",
     },
     BrandTemplate {
         slug: "lirra",
@@ -194,15 +194,15 @@ pub const BRAND_TEMPLATES: [BrandTemplate; 27] = [
         reading: "リラ",
         region: "トルコ",
         kind: FlavorKind::Blonde,
-        description: "2020年に登場したトルコのブランド。ゴールデンバージニア葉を使った軽めの吸い心地で、フレーバー数が多い。",
+        description: "2020年に登場したトルコのブランド。ゴールデンバージニア葉を使った、なめらかで軽い吸い心地が特徴。フレーバーは150種類以上と豊富で、30か国以上で販売されている。フルーツ、デザート、清涼感のある味まで選択肢が広く、単体でもミックスでも使いやすい。新しいブランドながら、生産規模を大きく伸ばしている。",
     },
     BrandTemplate {
-        slug: "maraki",
-        name: "MARAKI",
+        slug: "malaki",
+        name: "MALAKI",
         reading: "マラキ",
-        region: "",
+        region: "中東",
         kind: FlavorKind::Blonde,
-        description: "",
+        description: "中東の伝統的なシーシャを、現代風にアレンジした比較的新しいブランド。販売店ではレバノンのブランドと紹介されているが、UAE風とする店もあり、製造国ははっきりしない。バージニア葉を使ったブロンドタイプで、ミント、レモンミント、グレープミント、パッションフルーツ、ザクロなどのフレーバーが人気。",
     },
     BrandTemplate {
         slug: "darkside",
@@ -210,7 +210,7 @@ pub const BRAND_TEMPLATES: [BrandTemplate; 27] = [
         reading: "ダークサイド",
         region: "ロシア",
         kind: FlavorKind::Dark,
-        description: "ロシアを代表するダークリーフブランド。中程度の強さのCoreと、より強いBaseが中心。熱に強く、濃厚な味わい。",
+        description: "2010年代半ばにロシアで生まれ、ダークリーフを世界に広めた代表的なブランド。葉を洗わずに使うため、ニコチンと葉の風味がしっかり残り、熱にも強い。基準となるCoreは、ブロンドに慣れた人にはかなり強く感じられる。清涼感のSupernova、松を思わせるNeedls、バナナのBananapapaなど、ミックスで役割のはっきりした味が揃う。",
     },
     BrandTemplate {
         slug: "dozaj-black",
@@ -218,7 +218,7 @@ pub const BRAND_TEMPLATES: [BrandTemplate; 27] = [
         reading: "ドザジブラック",
         region: "トルコ",
         kind: FlavorKind::Dark,
-        description: "dozajのダークリーフライン。バーレー葉を使用し、強い清涼感のSUBZEROなどがある。",
+        description: "トルコのDozajが展開するダークリーフのライン。バーレー葉を使い、葉巻を思わせる濃い葉の風味と、熱に強い安定した吸い心地が特徴。強い清涼感のSUBZEROなど、輪郭のはっきりしたフレーバーが揃う。軽いブロンドに比べてニコチンも葉の存在感も強いので、初心者よりも、強めの一服を求める人に向いている。",
     },
     BrandTemplate {
         slug: "kismet",
@@ -226,7 +226,7 @@ pub const BRAND_TEMPLATES: [BrandTemplate; 27] = [
         reading: "キスメット",
         region: "ドイツ",
         kind: FlavorKind::Dark,
-        description: "ダークタバコを使ったNoirラインを展開。ブラックハニーやブラックグレープなど、濃厚なフレーバーが揃う。",
+        description: "2015年にフランクフルトの見本市で、4種類の限定品として登場したドイツのブランド。主力のKismet Noirは、バーレーやオリエントなど4種の葉にはちみつを合わせ、スパイシーで奥行きのある味に仕上げている。ブラックハニーやブラックグレープのほか、お香、紅茶、白檀のような香りもある。強さはダークリーフの中では中〜強程度。",
     },
     BrandTemplate {
         slug: "mezza",
@@ -234,7 +234,7 @@ pub const BRAND_TEMPLATES: [BrandTemplate; 27] = [
         reading: "メッザ",
         region: "インドネシア",
         kind: FlavorKind::Dark,
-        description: "インドネシアのブランド。バーレー葉をベースに、キュウリ風味やトロピカル系など個性的なフレーバーを展開する。",
+        description: "インドネシアのブランド。強さがあり、香りをよく吸う上質なバーレー葉をベースにしている。葉の持つしっかりしたコクと、高い温度でも崩れにくい安定した吸い心地を特徴として掲げる。キュウリ風味やトロピカル系など、個性的なフレーバーも展開する。ダークリーフの強さと、はっきりした香りを両方楽しみたいときに向いている。",
     },
     BrandTemplate {
         slug: "deus",
@@ -242,7 +242,7 @@ pub const BRAND_TEMPLATES: [BrandTemplate; 27] = [
         reading: "デウス",
         region: "ロシア",
         kind: FlavorKind::Dark,
-        description: "ロシアのブランド。コーラ、メロン、パインなど単体の味から、ベリー系のブレンドまで幅広い。",
+        description: "ロシアのダークリーフ系ブランド。コーラ、メロン、パインのような単体の味から、ベリー系のブレンドまで幅広いフレーバーを展開する。日本でも小売価格の認可を受けた銘柄がある。味の役割がわかりやすい単体フレーバーが多いので、ミックスの材料にも使いやすい。ブロンドより強く感じやすいため、最初は少なめがおすすめ。",
     },
     BrandTemplate {
         slug: "kraken",
@@ -250,7 +250,7 @@ pub const BRAND_TEMPLATES: [BrandTemplate; 27] = [
         reading: "クラーケン",
         region: "ロシア",
         kind: FlavorKind::Cigar,
-        description: "シガーリーフ系のブランド。葉の強さで分かれたMedium SecoやStrong Ligeroなどのラインがある。",
+        description: "シガーリーフを使ったブランド。ロシア、アメリカ、キューバの専門家が開発に関わったと紹介されている。葉の部位で強さが分かれ、Medium Secoはナッツやドライフルーツを思わせる中程度の味、Strong Ligeroは濃く重い吸いごたえが特徴。クッキー、アールグレイ、クレームブリュレのほか、チェダーチーズなど珍しい味もある。",
     },
     BrandTemplate {
         slug: "bonche",
@@ -258,6 +258,19 @@ pub const BRAND_TEMPLATES: [BrandTemplate; 27] = [
         reading: "ボンチェ",
         region: "ロシア",
         kind: FlavorKind::Cigar,
-        description: "シガーリーフを使ったブランド。土や木を思わせる重厚な味わいで、コーヒー、ラム、コニャックなどのフレーバーがある。",
+        description: "シガーリーフを使ったロシアのブランド。名前は、葉巻の外側の葉を巻く前の「芯」を指す言葉に由来する。甘さや清涼感よりも葉の味わいを主役にしていて、乾いた重厚な風味が時間とともに変化する。ウイスキー、ラム、コニャック、ベルガモット、プルーンなど大人向けの香りが中心。軽く詰めて、熱を上げすぎないのがコツ。",
     },
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn descriptions_are_100_to_300_characters() {
+        for t in &BRAND_TEMPLATES {
+            let length = t.description.chars().count();
+            assert!((100..=300).contains(&length), "{}: {length}", t.slug);
+        }
+    }
+}
