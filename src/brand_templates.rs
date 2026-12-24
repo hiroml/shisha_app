@@ -43,7 +43,7 @@ pub fn find(slug: &str) -> Option<&'static BrandTemplate> {
     BRAND_TEMPLATES.iter().find(|t| t.slug == slug)
 }
 
-pub const BRAND_TEMPLATES: [BrandTemplate; 29] = [
+pub const BRAND_TEMPLATES: [BrandTemplate; 30] = [
     BrandTemplate {
         slug: "korodo",
         name: "korodo",
@@ -131,6 +131,14 @@ pub const BRAND_TEMPLATES: [BrandTemplate; 29] = [
         region: "アメリカ",
         kind: FlavorKind::Blonde,
         description: "アメリカの南カリフォルニアで少量ずつ製造しているブランド。ブロンドリーフで軽めのGold Lineと、ダークリーフで吸いごたえの強いBlack Lineがあり、同じ味を両方のラインで出しているものも多い。レモンマフィンなどの焼き菓子系や、バミューダミントのような強いミント系が知られている。Black Lineを登録するときは、フレーバーの種類をダークに変えてください。",
+    },
+    BrandTemplate {
+        slug: "bang-bang",
+        name: "Bang Bang",
+        reading: "バンバン",
+        region: "ヨルダン",
+        kind: FlavorKind::Blonde,
+        description: "ヨルダンのブランドで、強さは中くらいから軽め。ブルーベリーとミントのBlue Blinkや、いちごとラズベリーのBerry Shakeのほか、カクテル、コーヒー、お菓子を思わせる味まで、フレーバーの種類が幅広い。海外のレビューサイトでは製造終了と案内されているため、手に入るのは在庫品が中心とみられる。購入するときは状態や製造時期も確認してください。",
     },
     BrandTemplate {
         slug: "social-smoke",
