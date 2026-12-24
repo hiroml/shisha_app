@@ -1241,3 +1241,99 @@ async fn flavor_list_can_be_sorted_both_ways() {
     let page = app.get(&owner, "/flavors?q=a%26b&kind=dark").await.body;
     assert!(page.contains("q=a%26b") && page.contains("kind=dark"));
 }
+
+#[tokio::test]
+async fn mixes_can_be_favorited_and_grouped() {
+    let app = App::new().await;
+    let owner = app.register("owner").await;
+    let guest = app.register("guest").await;
+    app.seed_mix(&owner).await;
+    sqlx::raw_sql(
+        "INSERT INTO mixes (id, owner_user_id, ledger_id, name, is_public)
+         VALUES (2, 1, 1, 'Morning', 1), (3, 1, 1, 'Secret', 0), (4, 2, 2, 'Foreign', 1);",
+    )
+    .execute(&app.db)
+    .await
+    .unwrap();
+    // 分ける前は、見出し1つに全部出る。
+    let page = app.get(&owner, "/mixes").await.body;
+    assert_eq!(page.matches("<details class=\"mix-section\"").count(), 1);
+
+    let page = app
+        .post(
+            &owner,
+            "/mixes/2/favorite",
+            "favorite=1&redirect_to=%2Fmixes%3Fq%3Dx",
+        )
+        .await;
+    assert_eq!(page.location, "/mixes?q=x");
+    let form = "favorite=1&redirect_to=%2F%2Fevil.example";
+    let page = app.post(&owner, "/mixes/2/favorite", form).await;
+    assert_eq!(page.location, "/mixes/2");
+    app.post(&owner, "/mixes/groups", "name=Summer").await;
+    let page = app.post(&owner, "/mixes/groups", "name=Summer").await.body;
+    assert!(page.contains("同じ名前のグループ"));
+    // 別の台帳のミックスは入らない。
+    app.post(
+        &owner,
+        "/mixes/groups/1/mixes",
+        "mix_id=1&mix_id=2&mix_id=4",
+    )
+    .await;
+    assert_eq!(app.count("mix_group_items").await, 2);
+    // 詳細画面から、新しいグループを作って入れる。
+    app.post(&owner, "/mixes/3/groups", "new_group=Hidden")
+        .await;
+    let page = app.get(&owner, "/mixes/3").await.body;
+    assert!(page.contains("/mixes?group=2\">Hidden</a>"));
+
+    let page = app.get(&owner, "/mixes").await.body;
+    let positions = ["★ お気に入り", "<summary>Summer", "<summary>Hidden"]
+        .map(|t| page.find(t).unwrap_or_else(|| panic!("{t}")));
+    assert!(positions.is_sorted());
+    assert!(!page.contains("その他のミックス"));
+
+    for (query, expected) in [
+        ("group=1", vec!["Morning", "Night"]),
+        ("group=favorite", vec!["Morning"]),
+        ("group=none", vec![]),
+        ("group=99", vec!["Morning", "Night", "Secret"]),
+        ("q=summer", vec!["Morning", "Night"]),
+        ("q=summer&group=favorite", vec!["Morning"]),
+    ] {
+        let page = app.get(&owner, &format!("/mixes?{query}")).await.body;
+        for name in ["Morning", "Night", "Secret"] {
+            let shown = page.contains(&format!("<div>{name}</div>"));
+            assert_eq!(shown, expected.contains(&name), "{query} {name}");
+        }
+    }
+
+    // 共有画面は見るだけ。非公開のミックスしかないグループは、名前も出さない。
+    app.post(&owner, "/profile/share", "").await;
+    let url = format!("/u/{}", app.share_token().await);
+    let page = app.get("", &format!("{url}/mixes")).await.body;
+    assert!(page.contains("Summer") && page.contains("お気に入り"));
+    assert!(!page.contains("Hidden") && !page.contains("<form method=\"post\""));
+    assert!(!page.contains("/mixes/groups"));
+    let page = app.get("", &format!("{url}/mixes?group=2")).await.body;
+    assert!(!page.contains("Hidden") && !page.contains("Secret"));
+
+    // 他人は変更できない。
+    app.post(&guest, "/mixes/2/favorite", "favorite=").await;
+    app.post(&guest, "/mixes/1/groups", "new_group=X").await;
+    app.post(&guest, "/mixes/groups/1/rename", "name=X").await;
+    app.post(&guest, "/mixes/groups/1/mixes", "").await;
+    app.post(&guest, "/mixes/groups/1/delete", "").await;
+    assert_eq!(app.count("mix_groups").await, 2);
+    assert_eq!(app.count("mix_group_items").await, 3);
+    let page = app.get(&owner, "/mixes?group=favorite").await.body;
+    assert!(page.contains("<div>Morning</div>") && page.contains("Summer"));
+
+    // グループを消してもミックスは残る。
+    app.post(&owner, "/mixes/groups/1/delete", "").await;
+    assert_eq!(app.count("mix_group_items").await, 1);
+    assert_eq!(app.count("mixes").await, 4);
+    app.post(&owner, "/mixes/2/favorite", "favorite=").await;
+    let page = app.get(&owner, "/mixes").await.body;
+    assert!(!page.contains("★ お気に入り") && page.contains("その他のミックス"));
+}

@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}ミックスのグループ{% endblock %}
+{% block nav %}{% include "_viewer_nav.html" %}{% endblock %}
+{% block content %}
+<section>
+  <div class="page-header">
+    <h2>ミックスのグループ</h2>
+    <a class="button button--secondary" href="/mixes">ミックス一覧へ</a>
+  </div>
+  {% include "_ledger_switcher.html" %}
+  {% if let Some(message) = error %}
+  <p class="error" role="alert">{{ message }}</p>
+  {% endif %}
+  <p class="card-meta">1つのミックスを複数のグループに入れられます。グループを削除しても、中のミックスは残ります。</p>
+
+  <form method="post" action="/mixes/groups" class="group-create">
+    <input type="text" name="name" placeholder="新しいグループ名（例: 夏向け）" aria-label="新しいグループ名" maxlength="50" required>
+    <button class="button" type="submit">グループを作成</button>
+  </form>
+
+  {% for g in groups %}
+  <div class="ledger-row" id="group-{{ g.id }}">
+    <div class="ledger-row-main">
+      <strong>{{ g.name }}</strong>
+      <a href="/mixes?group={{ g.id }}">ミックス {{ g.mix_count() }}件</a>
+    </div>
+    <div class="button-group">
+      <form method="post" action="/mixes/groups/{{ g.id }}/rename" class="inline-form ledger-rename-form">
+        <input type="text" name="name" value="{{ g.name }}" aria-label="グループ名" maxlength="50" required>
+        <button type="submit" class="button button--secondary">名前を変更</button>
+      </form>
+      <form method="post" action="/mixes/groups/{{ g.id }}/delete" class="inline-form" data-confirm="グループ「{{ g.name }}」を削除しますか？ 中のミックスは残ります。">
+        <button type="submit" class="button button--danger">削除</button>
+      </form>
+    </div>
+    <details class="ledger-members" {% if g.mix_count() == 0 %}open{% endif %}>
+      <summary>入れるミックスを選ぶ</summary>
+      {% if g.mixes.is_empty() %}
+      <p class="card-meta">まだミックスがありません。</p>
+      {% else %}
+      <form method="post" action="/mixes/groups/{{ g.id }}/mixes" class="choice-form">
+        <div class="choice-list">
+          {% for m in g.mixes %}
+          <label><input type="checkbox" name="mix_id" value="{{ m.id }}" {% if m.selected %}checked{% endif %}> {{ m.name }}</label>
+          {% endfor %}
+        </div>
+        <button type="submit" class="button">保存</button>
+      </form>
+      {% endif %}
+    </details>
+  </div>
+  {% endfor %}
+  {% if groups.is_empty() %}
+  <p>まだグループがありません。</p>
+  {% endif %}
+</section>
+{% endblock %}

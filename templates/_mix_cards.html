@@ -1,0 +1,29 @@
+<div class="card-grid">
+  {% for mix in cards %}
+  <div class="mix-card">
+    <a class="card" href="{{ viewer.base() }}/mixes/{{ mix.id }}">
+      <div class="mix-thumbs">
+        {% for thumb in mix.thumbnails %}
+        {% if let Some(path) = thumb.image_path %}
+        <img class="mix-thumb" src="{{ viewer.base() }}/uploads/{{ path }}" alt="">
+        {% else %}
+        <div class="mix-thumb mix-thumb--placeholder">{{ thumb.name }}</div>
+        {% endif %}
+        {% endfor %}
+      </div>
+      <div class="card-body">
+        <div>{{ mix.name }}</div>
+        {% if let Some(r) = mix.avg_rating %}
+        <div class="card-meta">評価: {{ "{:.1}"|format(r) }} / 5</div>
+        {% endif %}
+      </div>
+    </a>
+    {% if viewer.can_edit() %}
+    {% let favorite_id = mix.id %}{% let is_favorite = mix.is_favorite %}{% let favorite_redirect = current_url.as_str() %}
+    {% include "_favorite_button.html" %}
+    {% else if mix.is_favorite %}
+    <span class="favorite-button active favorite-mark" role="img" aria-label="お気に入り">★</span>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
