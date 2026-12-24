@@ -117,7 +117,9 @@ struct InventoryTemplate {
 fn sort_column(sort: &str) -> &'static str {
     match sort {
         "brand" => "brand_name",
-        "kind" => "flavor_kind",
+        "kind" => {
+            "CASE flavor_kind WHEN 'blonde' THEN 1 WHEN 'dark' THEN 2 WHEN 'cigar' THEN 3 ELSE 4 END"
+        }
         "remaining" => "remaining_percent",
         "rating" => "avg_rating",
         _ => "f.name",

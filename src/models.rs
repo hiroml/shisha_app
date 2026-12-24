@@ -64,11 +64,12 @@ impl FlavorKind {
         }
     }
 
+    /// 画面に並べる順。どの画面でもこの順に揃える。
     pub fn all() -> [FlavorKind; 4] {
         [
+            FlavorKind::Blonde,
             FlavorKind::Dark,
             FlavorKind::Cigar,
-            FlavorKind::Blonde,
             FlavorKind::NonNicotine,
         ]
     }
@@ -98,6 +99,15 @@ pub struct Brand {
 }
 
 impl Brand {
+    /// `FlavorKind::all()`の順。種類が未設定のものは最後。
+    pub fn kind_rank(&self) -> usize {
+        let kinds = FlavorKind::all();
+        kinds
+            .iter()
+            .position(|k| Some(k.as_str()) == self.primary_kind.as_deref())
+            .unwrap_or(kinds.len())
+    }
+
     pub fn primary_kind_label(&self) -> Option<&'static str> {
         self.primary_kind
             .as_deref()

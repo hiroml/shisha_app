@@ -22,6 +22,7 @@ pub fn router() -> Router<AppState> {
         .route("/brands/from-template", post(create_from_template))
         .route("/brands/{id}", get(show))
         .route("/brands/{id}/edit", get(edit_form).post(update))
+        .route("/brands/{id}/delete", post(delete))
 }
 
 #[derive(Debug, Deserialize)]
@@ -45,7 +46,8 @@ struct BrandsListTemplate {
     current_user_id: i64,
     current_user_avatar: Option<String>,
     current_user_is_admin: bool,
-    brands: Vec<Brand>,
+    brand_groups: Vec<BrandGroup>,
+    brand_count: usize,
     owner_display_name: Option<String>,
     q: String,
     region: String,
@@ -57,6 +59,11 @@ struct BrandsListTemplate {
     ledger_switch_redirect: &'static str,
     template_groups: Vec<TemplateGroup>,
     template_count: usize,
+}
+
+struct BrandGroup {
+    label: &'static str,
+    brands: Vec<Brand>,
 }
 
 struct TemplateGroup {
@@ -145,6 +152,21 @@ async fn list(
     .await
     .unwrap_or_default();
 
+    let brand_count = brands.len();
+    let mut brand_groups: Vec<BrandGroup> = FlavorKind::all()
+        .into_iter()
+        .map(|k| k.label_ja())
+        .chain(["種類が未設定"])
+        .map(|label| BrandGroup {
+            label,
+            brands: Vec::new(),
+        })
+        .collect();
+    for brand in brands {
+        brand_groups[brand.kind_rank()].brands.push(brand);
+    }
+    brand_groups.retain(|g| !g.brands.is_empty());
+
     let owner_display_name = if is_own {
         None
     } else {
@@ -170,7 +192,8 @@ async fn list(
         current_user_id: current_user.id,
         current_user_avatar: current_user.avatar_image_path,
         current_user_is_admin: current_user.is_admin,
-        brands,
+        brand_groups,
+        brand_count,
         owner_display_name,
         q: query.q,
         region: query.region,
@@ -496,12 +519,28 @@ struct BrandEditTemplate {
     current_user_is_admin: bool,
     brand: Brand,
     kind_options: Vec<BrandKindOption>,
+    flavor_count: i64,
+    move_targets: Vec<MoveTarget>,
+    delete_error: Option<&'static str>,
+}
+
+#[derive(sqlx::FromRow)]
+struct MoveTarget {
+    id: i64,
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct EditQuery {
+    #[serde(default)]
+    delete_error: String,
 }
 
 async fn edit_form(
     current_user: CurrentUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
+    Query(query): Query<EditQuery>,
 ) -> impl IntoResponse {
     let brand = sqlx::query_as::<_, Brand>(
         "SELECT id, owner_user_id, name, logo_image_path, region, reading, primary_kind, description FROM brands WHERE id = ?",
@@ -520,6 +559,21 @@ async fn edit_form(
     }
 
     let kind_options = brand_kind_options(brand.primary_kind.as_deref().unwrap_or(""));
+    let flavor_count =
+        sqlx::query_as::<_, (i64,)>("SELECT COUNT(*) FROM flavors WHERE brand_id = ?")
+            .bind(id)
+            .fetch_one(&state.db)
+            .await
+            .map_or(0, |(n,)| n);
+    let move_targets = sqlx::query_as::<_, MoveTarget>(
+        "SELECT id, name FROM brands
+         WHERE id <> ?1 AND ledger_id = (SELECT ledger_id FROM brands WHERE id = ?1) ORDER BY name",
+    )
+    .bind(id)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
     BrandEditTemplate {
         display_name: current_user.display_name,
         current_user_id: current_user.id,
@@ -527,6 +581,13 @@ async fn edit_form(
         current_user_is_admin: current_user.is_admin,
         brand,
         kind_options,
+        flavor_count,
+        move_targets,
+        delete_error: match query.delete_error.as_str() {
+            "" => None,
+            "same_name" => Some("移動先に同じ名前のフレーバーがあるため、削除を中止しました。どちらかの名前を変えてからお試しください。"),
+            _ => Some("削除できませんでした。フレーバーの移動先を選んでください。"),
+        },
     }
     .into_response()
 }
@@ -605,4 +666,68 @@ async fn update(
     }
 
     Redirect::to(&format!("/brands/{id}"))
+}
+
+#[derive(Deserialize)]
+struct DeleteForm {
+    #[serde(default, deserialize_with = "empty_string_as_none")]
+    move_to: Option<i64>,
+}
+
+/// ブランドを削除する。フレーバーがあれば、同じ台帳の別ブランドへ移してから削除する。
+/// フレーバーごと消すと、それを使うミックスの記録まで壊れるため。
+async fn delete(
+    current_user: CurrentUser,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Form(form): Form<DeleteForm>,
+) -> Redirect {
+    match delete_brand(&state.db, current_user.id, id, form.move_to).await {
+        Ok(()) => match form.move_to {
+            Some(target) => Redirect::to(&format!("/brands/{target}")),
+            None => Redirect::to("/brands"),
+        },
+        Err(e) => {
+            let same_name = e
+                .as_database_error()
+                .is_some_and(|e| e.is_unique_violation());
+            let reason = if same_name { "same_name" } else { "failed" };
+            Redirect::to(&format!("/brands/{id}/edit?delete_error={reason}"))
+        }
+    }
+}
+
+async fn delete_brand(
+    db: &sqlx::SqlitePool,
+    user_id: i64,
+    id: i64,
+    move_to: Option<i64>,
+) -> Result<(), sqlx::Error> {
+    let mut tx = db.begin().await?;
+    if let Some(target) = move_to {
+        sqlx::query(
+            "UPDATE flavors SET brand_id = ?1
+             WHERE brand_id = ?2 AND EXISTS (
+               SELECT 1 FROM brands a JOIN brands b ON a.ledger_id = b.ledger_id
+               WHERE a.id = ?1 AND b.id = ?2 AND a.id <> b.id
+                 AND a.owner_user_id = ?3 AND b.owner_user_id = ?3)",
+        )
+        .bind(target)
+        .bind(id)
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+    }
+    let deleted = sqlx::query(
+        "DELETE FROM brands WHERE id = ?1 AND owner_user_id = ?2
+           AND NOT EXISTS (SELECT 1 FROM flavors WHERE brand_id = ?1)",
+    )
+    .bind(id)
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await?;
+    if deleted.rows_affected() == 0 {
+        return Err(sqlx::Error::RowNotFound);
+    }
+    tx.commit().await
 }

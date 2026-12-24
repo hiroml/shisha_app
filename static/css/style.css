@@ -110,8 +110,15 @@ a {
   margin: 0;
 }
 .app-header h1 a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
   color: var(--fg);
   text-decoration: none;
+}
+.app-icon {
+  width: 1.8rem;
+  height: 1.8rem;
 }
 .app-nav {
   display: flex;
@@ -1413,4 +1420,13 @@ textarea {
   background: var(--card-bg);
   color: var(--fg);
   border: 1px solid var(--border);
+}
+.auth-form button.button--danger {
+  background: transparent;
+  color: var(--danger);
+  border: 1px solid var(--danger);
+}
+.auth-form button.button--danger:hover {
+  background: var(--danger);
+  color: #fff;
 }

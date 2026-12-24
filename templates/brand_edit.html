@@ -44,6 +44,31 @@
     {% endif %}
     <button type="submit">保存</button>
   </form>
+  <h3>ブランドを削除</h3>
+  {% if let Some(message) = delete_error %}
+  <p class="error" role="alert">{{ message }}</p>
+  {% endif %}
+  {% if flavor_count > 0 && move_targets.is_empty() %}
+  <p class="card-meta">フレーバーが{{ flavor_count }}件あり、移動先になるブランドがないため、削除できません。</p>
+  {% else %}
+  <form method="post" action="/brands/{{ brand.id }}/delete" data-confirm="ブランド「{{ brand.name }}」を削除しますか？ 元に戻せません。">
+    {% if flavor_count > 0 %}
+    <p class="card-meta">フレーバーが{{ flavor_count }}件あります。別のブランドに移してから削除します。残量・評価・ミックスはそのまま残ります。</p>
+    <label>
+      フレーバーの移動先
+      <select name="move_to" required>
+        <option value="">選択してください</option>
+        {% for target in move_targets %}
+        <option value="{{ target.id }}">{{ target.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit" class="button--danger">フレーバーを移して削除</button>
+    {% else %}
+    <button type="submit" class="button--danger">削除</button>
+    {% endif %}
+  </form>
+  {% endif %}
   <p><a class="button button--secondary" href="/brands/{{ brand.id }}">← {{ brand.name }}に戻る</a></p>
 </section>
 {% endblock %}

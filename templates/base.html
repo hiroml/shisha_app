@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Shisha Cellar{% endblock %}</title>
+  <link rel="icon" href="/static/images/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/images/icon-180.png">
   <link rel="stylesheet" href="/static/css/style.css?v=2">
   <script>document.documentElement.classList.add("js")</script>
   <script src="/static/js/htmx.min.js?v=2" defer></script>
@@ -15,7 +17,7 @@
 </head>
 <body>
   <header class="app-header">
-    <h1><a href="/">Shisha Cellar</a></h1>
+    <h1><a href="/"><img class="app-icon" src="/static/images/icon.svg" alt="">Shisha Cellar</a></h1>
     {% block nav %}{% endblock %}
     <button id="theme-toggle" type="button" aria-label="テーマ切替">🌓</button>
   </header>
