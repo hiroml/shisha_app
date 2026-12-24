@@ -107,7 +107,7 @@ pub async fn fill_missing_logos(db: &sqlx::SqlitePool, upload_dir: &str) {
     }
 }
 
-pub const BRAND_TEMPLATES: [BrandTemplate; 31] = [
+pub const BRAND_TEMPLATES: [BrandTemplate; 33] = [
     BrandTemplate {
         slug: "korodo",
         name: "korodo",
@@ -139,6 +139,14 @@ pub const BRAND_TEMPLATES: [BrandTemplate; 31] = [
         region: "インドネシア",
         kind: FlavorKind::NonNicotine,
         description: "インドネシアのブランド。茶葉をベースにしたノンニコチンのHerbalラインのほか、タバコ葉を使うWhiteline（ブロンド）とBlackline（ダーク）があり、同じブランドの中で強さを選べる。\n味はフルーツ系と清涼感のある夏らしいものが中心。公式サイトには、アロエベラ、ベルガモット、レモンパイ、サワーライチ、トロピカルジュースなどが並ぶ。Whitelineには、単体の味と、最初から組み合わせたミックスの両方がある。\nラインによって、ニコチンの有無と重さが大きく変わる。登録するときはパッケージのライン名を確認し、フレーバーの種類を合わせてください。ダークのBlacklineは、別のブランド「tombacco Black Line」としても登録できる。",
+    },
+    BrandTemplate {
+        slug: "frutas",
+        name: "FRU+TAS",
+        reading: "フルタス",
+        region: "日本",
+        kind: FlavorKind::NonNicotine,
+        description: "日本の株式会社BuzzHeroが展開する、タバコ葉を使わないノンニコチンのブランド。天然の果実を原料としている。2022年に店舗向けの先行販売から始まり、その後一般にも発売された。中国の大手フレーバーメーカーDekangと組んで開発している。\n公式サイトでは63種類を案内している。黒ぶどう、グァバ、マンゴー、桃など、名前から味がわかる果物系が中心。コーヒー、ミルクティー、ジャスミン、黒烏龍茶のような飲み物やお茶の味もある。日本限定のJAPONAIS（ジャポネ）シリーズには、小豆、焼き芋、金木犀、桜など和の味が揃う。\n煙はやわらかく、みずみずしい果実感と味の長持ちが特徴とされる。ほかのフレーバーとも混ぜやすく、単体を組み合わせて好みの味を作るのに向いている。50g入りで試しやすく、国内から発送されるため買い足しやすい。ニコチンを避けたい日の選択肢にもなる。",
     },
     BrandTemplate {
         slug: "al-fakher",
@@ -195,6 +203,14 @@ pub const BRAND_TEMPLATES: [BrandTemplate; 31] = [
         region: "アメリカ",
         kind: FlavorKind::Blonde,
         description: "アメリカの南カリフォルニアで、少量ずつ製造しているブランド。ブロンドリーフのGold Lineと、ダークリーフのBlack Lineという、性格の違う2つのラインを持つ。タバコもニコチンも含まない、茶葉のHerbal Lineも案内されている。\nGold Lineは軽く、味がすぐに出る。レモンマフィンやシナモンクッキーなどの焼き菓子系、紅茶系、バミューダミントのような強いミントが知られている。Black LineはCosmosやマンゴーチーズケーキなど、同じ発想の味をより深く、葉の存在感を加えて仕上げている。\n詰め方は、Gold Lineはふんわり、Black Lineはやや密にするのがよいとされる。Black Lineを登録するときは、フレーバーの種類をダークに変えてください。",
+    },
+    BrandTemplate {
+        slug: "trifecta",
+        name: "Trifecta",
+        reading: "トライフェクタ",
+        region: "アメリカ",
+        kind: FlavorKind::Blonde,
+        description: "2014年にワシントン州スポケーンで創業したアメリカのブランド。品質をそろえるため、少量ずつ製造している。60種類以上のフレーバーがあり、軽めのブロンドと、経験者向けのダークブレンドの2つのラインから選べる。\n冷たく澄んだミント系と、独創的な組み合わせに定評がある。代表作は、バニラクリームとペパーミントを合わせたPeppermint Shake。シナモンとミントのCool Cinnamon Gum、カルダモンやピスタチオの香るIndian Kheer、アマレットチェリーのSpumoni、アールグレイなど、お菓子やお茶、スパイスを生かした味も多い。\nブロンドはニコチンが控えめで詰めやすく、長い時間や大勢で楽しむときに向いている。ダークは土っぽい深みと吸いごたえがあり、ダークリーフの入門としても紹介されている。ダークを登録するときは、フレーバーの種類をダークに変えてください。",
     },
     BrandTemplate {
         slug: "bang-bang",
