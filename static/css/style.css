@@ -710,11 +710,14 @@ main {
   border-radius: 4px;
 }
 .dropzone {
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 11rem;
   position: relative;
   border: 2px dashed var(--border);
   border-radius: 8px;
-  padding: 1rem;
+  padding: 1.5rem;
   text-align: center;
   cursor: pointer;
   margin-top: 0.3rem;
@@ -726,11 +729,13 @@ main {
 .dropzone input[type="file"] {
   position: absolute;
   inset: 0;
+  width: 100%;
+  height: 100%;
   opacity: 0;
   cursor: pointer;
 }
 .dropzone-label {
-  font-size: 0.85rem;
+  font-size: 1rem;
   opacity: 0.75;
   pointer-events: none;
 }
