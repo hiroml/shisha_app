@@ -1,13 +1,13 @@
 <button type="button" class="nav-toggle" aria-label="メニューを開く" aria-expanded="false" aria-controls="app-nav">☰</button>
 <div class="nav-backdrop"></div>
 <nav class="app-nav" id="app-nav">
-  <a href="/brands">ブランド</a>
-  <a href="/flavors">フレーバー</a>
-  <a href="/mixes">ミックス</a>
-  <a href="/inventory">在庫管理</a>
-  <a href="/ledgers">台帳</a>
-  <a href="/taste-categories">味の系統</a>
-  {% if current_user_is_admin %}<a href="/admin">管理</a>{% endif %}
+  <a href="/brands"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.6 3H4a1 1 0 0 0-1 1v8.6a2 2 0 0 0 .6 1.4l6.9 6.9a2 2 0 0 0 2.8 0l7.6-7.6a2 2 0 0 0 0-2.8L14 3.6A2 2 0 0 0 12.6 3z"/><circle cx="8" cy="8" r="1.2"/></svg>ブランド</a>
+  <a href="/flavors"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19C4 10 9 4 20 4c0 11-6 16-15 15z"/><path d="M4 21c2-5 5-8 10-11"/></svg>フレーバー</a>
+  <a href="/mixes"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="12" r="6"/><circle cx="15" cy="12" r="6"/></svg>ミックス</a>
+  <a href="/inventory"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5l9 4.5 9-4.5M12 12v9"/></svg>在庫管理</a>
+  <a href="/ledgers"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h13v18H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M8 3v18M11 8h5M11 12h5"/></svg>台帳</a>
+  <a href="/taste-categories"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c4 4.5 6 7.500 6 11a6 6 0 0 1-12 0c0-3.500 2-6.500 6-11z"/><path d="M9.500 14.500A2.500 2.500 0 0 0 12 17"/></svg>味の系統</a>
+  {% if current_user_is_admin %}<a href="/admin"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.500-3.200 7.700-8 9-4.800-1.300-8-4.500-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>管理</a>{% endif %}
   <a class="app-nav-user" href="/users/{{ current_user_id }}">
     {% if let Some(path) = current_user_avatar %}
     <img class="app-nav-avatar" src="/uploads/{{ path }}" alt="">
@@ -17,6 +17,6 @@
     {{ display_name }} さん
   </a>
   <form method="post" action="/logout" class="inline-form">
-    <button type="submit">ログアウト</button>
+    <button type="submit"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5v16h5M9 12h11M16 8l4 4-4 4"/></svg>ログアウト</button>
   </form>
 </nav>

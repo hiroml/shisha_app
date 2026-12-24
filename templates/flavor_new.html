@@ -42,6 +42,7 @@
       内容量（満タン時のグラム数、任意。入力すると残量をグラムで管理できます）
       <input type="number" name="capacity_grams" min="0.1" step="any" inputmode="decimal" value="{{ capacity_grams }}" placeholder="例: 250">
     </label>
+    {% include "_capacity_presets.html" %}
     <label>種類</label>
     <div class="kind-toggle">
       {% for opt in kind_options %}

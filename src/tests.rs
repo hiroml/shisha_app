@@ -392,7 +392,7 @@ async fn lists_show_the_number_of_matches() {
         ("/mixes?q=zzz", "該当するミックス: 0件"),
         (
             "/brands",
-            "登録済みのブランド: 1件 / 未登録の有名ブランド: 28件",
+            "登録済みのブランド: 1件 / 未登録の有名ブランド: 29件",
         ),
         (
             "/brands?q=Fakher",
@@ -433,6 +433,10 @@ async fn repeated_login_failures_are_blocked() {
 async fn flavor_capacity_can_be_set_on_registration() {
     let app = App::new().await;
     let owner = app.register("owner").await;
+    let form = app.get(&owner, "/flavors/new").await.body;
+    for grams in [50, 100, 200] {
+        assert!(form.contains(&format!("data-capacity-preset=\"{grams}\"")));
+    }
     let create = |name: &'static str, grams: &'static str| {
         let (app, owner) = (&app, &owner);
         async move {

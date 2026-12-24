@@ -20,6 +20,7 @@
       容量（満タン時のグラム数、任意。設定すると残量をグラムで入力できます）
       <input type="number" name="capacity_grams" min="0" step="1" value="{% if let Some(c) = capacity_grams %}{{ c }}{% endif %}">
     </label>
+    {% include "_capacity_presets.html" %}
     <label>種類</label>
     <div class="kind-toggle">
       {% for opt in kind_options %}

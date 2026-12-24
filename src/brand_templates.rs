@@ -43,7 +43,7 @@ pub fn find(slug: &str) -> Option<&'static BrandTemplate> {
     BRAND_TEMPLATES.iter().find(|t| t.slug == slug)
 }
 
-pub const BRAND_TEMPLATES: [BrandTemplate; 28] = [
+pub const BRAND_TEMPLATES: [BrandTemplate; 29] = [
     BrandTemplate {
         slug: "korodo",
         name: "korodo",
@@ -123,6 +123,14 @@ pub const BRAND_TEMPLATES: [BrandTemplate; 28] = [
         region: "アメリカ",
         kind: FlavorKind::Blonde,
         description: "1997年にサンディエゴで創業したアメリカのブランド。バージニア葉を使い、しっとりとしてジューシーな質感と、わかりやすい甘さが特徴。果汁感のあるホワイトグミベアやアンブロシアが人気で、スパイスチャイやミントチョコレートチルなどデザート系も揃う。軽めで煙も出しやすく、甘いフレーバーが好きな人に向いている。",
+    },
+    BrandTemplate {
+        slug: "azure",
+        name: "Azure",
+        reading: "アジュール",
+        region: "アメリカ",
+        kind: FlavorKind::Blonde,
+        description: "アメリカの南カリフォルニアで少量ずつ製造しているブランド。ブロンドリーフで軽めのGold Lineと、ダークリーフで吸いごたえの強いBlack Lineがあり、同じ味を両方のラインで出しているものも多い。レモンマフィンなどの焼き菓子系や、バミューダミントのような強いミント系が知られている。Black Lineを登録するときは、フレーバーの種類をダークに変えてください。",
     },
     BrandTemplate {
         slug: "social-smoke",
