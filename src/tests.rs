@@ -419,3 +419,32 @@ async fn repeated_login_failures_are_blocked() {
     assert_eq!(blocked.status, StatusCode::TOO_MANY_REQUESTS);
     assert!(blocked.body.contains("一時的に停止しています"));
 }
+
+#[tokio::test]
+async fn flavor_capacity_can_be_set_on_registration() {
+    let app = App::new().await;
+    let owner = app.register("owner").await;
+    let create = |name: &'static str, grams: &'static str| {
+        let (app, owner) = (&app, &owner);
+        async move {
+            let fields = [
+                ("name", name),
+                ("new_brand_name", "B"),
+                ("flavor_kind", "dark"),
+                ("capacity_grams", grams),
+            ];
+            app.post_multipart(owner, "/flavors", &fields).await
+        }
+    };
+    assert_eq!(create("Mint", "250").await.location, "/flavors/1");
+    let page = app.get(&owner, "/flavors/1").await.body;
+    assert!(page.contains("250g / 250g"));
+    assert_eq!(create("Grape", "").await.location, "/flavors/2");
+    // 不正な値では登録せず、入力した内容を残したままエラーを出す。
+    for bad in ["0", "-5", "NaN", "abc"] {
+        let page = create("Lemon", bad).await;
+        assert_eq!(page.status, StatusCode::OK, "{bad}");
+        assert!(page.body.contains("内容量は0より大きい数字"), "{bad}");
+        assert!(page.body.contains("value=\"Lemon\""), "{bad}");
+    }
+}

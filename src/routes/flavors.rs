@@ -252,11 +252,20 @@ pub struct NewFlavorQuery {
     brand_id: Option<i64>,
 }
 
+/// 満タン時のグラム数。未入力や不正な値は`None`。
+fn parse_capacity(text: &str) -> Option<f64> {
+    text.trim()
+        .parse()
+        .ok()
+        .filter(|g: &f64| g.is_finite() && *g > 0.0)
+}
+
 #[derive(Default)]
 struct FlavorFormInput {
     name: String,
     reading: String,
     new_brand_name: String,
+    capacity_grams: String,
     brand_id: Option<i64>,
     flavor_kind: String,
     taste_tags: Vec<i64>,
@@ -273,6 +282,7 @@ struct FlavorNewTemplate {
     name: String,
     reading: String,
     new_brand_name: String,
+    capacity_grams: String,
     selected_brand: Option<SelectedBrandInfo>,
     kind_options: Vec<KindFormOption>,
     taste_tag_options: Vec<TasteTagOption>,
@@ -348,6 +358,7 @@ async fn new_form(
         name: String::new(),
         reading: String::new(),
         new_brand_name: String::new(),
+        capacity_grams: String::new(),
         selected_brand,
         kind_options: kind_form_options(""),
         taste_tag_options: taste_tag_form_options(&state, category_ledger_id, &[]).await,
@@ -375,6 +386,7 @@ async fn flavor_new_error(
         name: input.name.clone(),
         reading: input.reading.clone(),
         new_brand_name: input.new_brand_name.clone(),
+        capacity_grams: input.capacity_grams.clone(),
         selected_brand,
         kind_options: kind_form_options(&input.flavor_kind),
         taste_tag_options: taste_tag_form_options(state, category_ledger_id, &input.taste_tags)
@@ -457,6 +469,7 @@ async fn create(
                 input.brand_id = field.text().await.unwrap_or_default().parse().ok();
             }
             Some("reading") => input.reading = field.text().await.unwrap_or_default(),
+            Some("capacity_grams") => input.capacity_grams = field.text().await.unwrap_or_default(),
             Some("new_brand_name") => input.new_brand_name = field.text().await.unwrap_or_default(),
             Some("flavor_kind") => input.flavor_kind = field.text().await.unwrap_or_default(),
             Some("taste_tags") => {
@@ -498,6 +511,17 @@ async fn create(
         )
         .await;
     };
+    let capacity_grams = parse_capacity(&input.capacity_grams);
+    if capacity_grams.is_none() && !input.capacity_grams.trim().is_empty() {
+        return flavor_new_error(
+            &state,
+            &current_user,
+            &session,
+            &input,
+            "内容量は0より大きい数字で入力してください。".to_string(),
+        )
+        .await;
+    }
     if let Some(e) = upload_error {
         return flavor_new_error(&state, &current_user, &session, &input, e).await;
     }
@@ -518,7 +542,7 @@ async fn create(
     let reading_opt = none_if_empty(&input.reading);
 
     let result = sqlx::query(
-        "INSERT INTO flavors (owner_user_id, ledger_id, brand_id, name, box_image_path, flavor_kind, reading) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO flavors (owner_user_id, ledger_id, brand_id, name, box_image_path, flavor_kind, reading, capacity_grams) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(current_user.id)
     .bind(resolved_ledger_id)
@@ -527,6 +551,7 @@ async fn create(
     .bind(&box_image_path)
     .bind(kind.as_str())
     .bind(&reading_opt)
+    .bind(capacity_grams)
     .execute(&state.db)
     .await;
 
@@ -995,11 +1020,7 @@ async fn update_details(
     let name_trimmed = name.trim();
     if !name_trimmed.is_empty() {
         if let Some(kind) = FlavorKind::from_str_opt(flavor_kind.trim()) {
-            let capacity_grams_opt: Option<f64> = capacity_grams
-                .trim()
-                .parse()
-                .ok()
-                .filter(|g: &f64| g.is_finite() && *g > 0.0);
+            let capacity_grams_opt = parse_capacity(&capacity_grams);
             let _ = sqlx::query(
                 "UPDATE flavors SET name = ?, reading = ?, flavor_kind = ?, capacity_grams = ?, updated_at = datetime('now') WHERE id = ?",
             )
