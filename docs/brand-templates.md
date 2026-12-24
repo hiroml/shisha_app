@@ -8,7 +8,7 @@
 2. コミットしてデプロイすると、ブランド一覧に表示され、以後の登録時にも使われる。
 3. 登録済みのブランドには反映されないので、ブランド編集画面から画像を設定する。
 
-**登録済み**の25件は正方形（600×600px）に整えてある（debajは元画像が約100pxと小さく粗い）。新しく追加する画像も、背景つきの正方形にすると一覧できれいに揃う。
+**登録済み**の26件は正方形（600×600px）に整えてある（debajは元画像が約100px、Al Fakhamahは200pxと小さく粗い）。新しく追加する画像も、背景つきの正方形にすると一覧できれいに揃う。
 
 「未確認」はサイトを開いて確かめていないURL、「販売店」「紹介サイト」は公式サイトが見つからなかったもの。空欄は候補も見つかっていない。
 
@@ -31,10 +31,11 @@
 | Golden Layalina | `golden-layalina.png` | **登録済み** https://layalinatobacco.com （未確認） |
 | khaleej | `khaleej.png` | **登録済み** https://www.khaleejtobacco.com/ |
 | royal smokin | `royal-smokin.png` | **登録済み** https://royalsmokin.com/ |
-| alfakhama | `alfakhama.png` | **登録済み** https://www.alfakhamahtobacco.com/ |
+| Al Fakhamah | `alfakhamah.png` | **登録済み** https://www.alfakhamahtobacco.com/ |
 | LIRRA | `lirra.png` | **登録済み** https://hookaton.com/en/tobacco/lirra （販売店） |
 | MALAKI | `malaki.png` | **登録済み** |
 | DARKSIDE | `darkside.png` | **登録済み** https://smokedex.info/en/shisha/brand/darkside （販売店。darkside.ruは無関係のサイト） |
+| tombacco Black Line | `tombacco-black-line.png` | **登録済み** https://tombacco.co.id/blackline-new/ |
 | DOZAJ BLACK | `dozaj-black.png` | **登録済み** https://hookain.de/en/hookah-tobacco/dozaj/dozaj-black-kash-chic-25-g （販売店） |
 | KISMET | `kismet.png` | **登録済み** https://smokedex.info/en/kismet-noir-black-honey （販売店） |
 | MEZZA | `mezza.png` | **登録済み** https://hookahbattle.com/en/brand/mezza-tobacco/ （紹介サイト） |
@@ -44,6 +45,7 @@
 
 ## 概要の主な出典
 
+- tombacco Black Line: https://tombacco.co.id/blackline-new/
 - 2026-12-24の詳細化: https://korodo.tr/en/ , https://www.khaleejtobacco.com/ , https://debajtobacco.com/ , https://www.shishavirus.com/product-category/shisha-flavours/malaki-tobacco/ （MALAKIをレバノンのブランドと紹介） , https://www.thehookah.com/collections/malaiki （UAE風と紹介） , https://smokedex.info/en/shisha/brand/mazaya （ほか/darkside /kismet-noir /bonche /dozaj） , https://www.el-badia.com/en/125-oduman , https://hookahbattle.com/en/brand/mezza-tobacco/ , https://iconhookah.com/products/kraken-cigar-for-hookah-strong
 - 複数ブランド: https://app.vivace.studio/shisha-timer/en/article-1007.html , https://shishapack.com/shisha-tobacco-brands/
 - Al Fakher: https://thehookahlab.com/collections/al-fakher-hookah-tobacco , https://item.rakuten.co.jp/maniazoo/crownbar10000/ （日本語表記）

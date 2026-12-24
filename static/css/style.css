@@ -1374,3 +1374,10 @@ textarea {
   display: block;
   text-align: center;
 }
+.auth-form .paste-button {
+  width: auto;
+  margin-bottom: 1rem;
+  background: var(--card-bg);
+  color: var(--fg);
+  border: 1px solid var(--border);
+}

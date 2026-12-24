@@ -43,7 +43,7 @@ pub fn find(slug: &str) -> Option<&'static BrandTemplate> {
     BRAND_TEMPLATES.iter().find(|t| t.slug == slug)
 }
 
-pub const BRAND_TEMPLATES: [BrandTemplate; 27] = [
+pub const BRAND_TEMPLATES: [BrandTemplate; 28] = [
     BrandTemplate {
         slug: "korodo",
         name: "korodo",
@@ -181,12 +181,12 @@ pub const BRAND_TEMPLATES: [BrandTemplate; 27] = [
         description: "インドのブランド。バージニア葉を使った軽めのブロンドタイプで、キウイブラストやスプリングウォーターなど30種類以上のフレーバーを展開する。フルーツ系と清涼感のある味が揃っていて、単体でもミックスでも使いやすい。インドのブランドの中では、スパイスを前面に出すAfzalとは方向性の違う味を楽しめる。",
     },
     BrandTemplate {
-        slug: "alfakhama",
-        name: "alfakhama",
-        reading: "アルファカマ",
+        slug: "alfakhamah",
+        name: "Al Fakhamah",
+        reading: "アルファハマ",
         region: "UAE",
         kind: FlavorKind::Blonde,
-        description: "UAEのブランドで、英字ではAl Fakhamahとも表記される。名前はアラビア語で「豪華さ」「壮麗さ」を意味する。煙の量が多く、熱に強いことが特徴とされ、20か国以上で販売されている。中東の定番から、Fire Bluzeのような清涼感やベリーを思わせるモダンな名前のブレンドまで展開している。名前の似たAl Fakherとは別のブランド。",
+        description: "UAEのブランド。名前はアラビア語で「豪華さ」「壮麗さ」を意味する。煙の量が多く、熱に強いことが特徴とされ、20か国以上で販売されている。中東の定番から、Fire Bluzeのような清涼感やベリーを思わせるモダンな名前のブレンドまで展開している。名前の似たAl Fakherとは別の会社の製品なので、登録するときは間違えないよう注意。",
     },
     BrandTemplate {
         slug: "lirra",
@@ -211,6 +211,14 @@ pub const BRAND_TEMPLATES: [BrandTemplate; 27] = [
         region: "ロシア",
         kind: FlavorKind::Dark,
         description: "2010年代半ばにロシアで生まれ、ダークリーフを世界に広めた代表的なブランド。葉を洗わずに使うため、ニコチンと葉の風味がしっかり残り、熱にも強い。基準となるCoreは、ブロンドに慣れた人にはかなり強く感じられる。清涼感のSupernova、松を思わせるNeedls、バナナのBananapapaなど、ミックスで役割のはっきりした味が揃う。",
+    },
+    BrandTemplate {
+        slug: "tombacco-black-line",
+        name: "tombacco Black Line",
+        reading: "トンバッコブラックライン",
+        region: "インドネシア",
+        kind: FlavorKind::Dark,
+        description: "インドネシアのtombaccoが展開する、強い吸いごたえを求める人向けのダークリーフのライン。フレーバーは、桃とアールグレイに清涼感を加えたピーチアイスティー、ライムと桃のスパイシーライム、柑橘とクローブのコーラキャンディ、シナモンの香るモロッカンティーなど、お茶やスパイスを生かしたものが多い。軽めのWhitelineより強いので、少なめの量から試すのがおすすめ。",
     },
     BrandTemplate {
         slug: "dozaj-black",

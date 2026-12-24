@@ -392,7 +392,7 @@ async fn lists_show_the_number_of_matches() {
         ("/mixes?q=zzz", "該当するミックス: 0件"),
         (
             "/brands",
-            "登録済みのブランド: 1件 / 未登録の有名ブランド: 27件",
+            "登録済みのブランド: 1件 / 未登録の有名ブランド: 28件",
         ),
         (
             "/brands?q=Fakher",
