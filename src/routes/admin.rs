@@ -15,6 +15,8 @@ pub fn router() -> Router<AppState> {
 #[template(path = "admin_dashboard.html")]
 struct AdminDashboardTemplate {
     display_name: String,
+    current_user_id: i64,
+    current_user_avatar: Option<String>,
     user_count: i64,
     brand_count: i64,
     flavor_count: i64,
@@ -45,6 +47,8 @@ async fn dashboard(current_user: CurrentUser, State(state): State<AppState>) -> 
 
     AdminDashboardTemplate {
         display_name: current_user.display_name,
+        current_user_id: current_user.id,
+        current_user_avatar: current_user.avatar_image_path,
         user_count: user_count.0,
         brand_count: brand_count.0,
         flavor_count: flavor_count.0,

@@ -81,6 +81,8 @@ struct PostView {
 #[template(path = "home.html")]
 struct HomeTemplate {
     display_name: String,
+    current_user_id: i64,
+    current_user_avatar: Option<String>,
     ledger_name: String,
     brand_count: i64,
     flavor_count: i64,
@@ -198,6 +200,8 @@ async fn home(
 
     HomeTemplate {
         display_name: current_user.display_name,
+        current_user_id: current_user.id,
+        current_user_avatar: current_user.avatar_image_path,
         ledger_name,
         brand_count: brand_count.0,
         flavor_count: flavor_count.0,

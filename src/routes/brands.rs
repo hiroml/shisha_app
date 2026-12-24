@@ -1,7 +1,7 @@
 use crate::auth::CurrentUser;
 use crate::image_upload::save_uploaded_image;
 use crate::ledger::{self, LedgerOption};
-use crate::models::{none_if_empty, Brand, FlavorKind};
+use crate::models::{empty_string_as_none, none_if_empty, Brand, FlavorKind};
 use crate::state::AppState;
 use askama::Template;
 use askama_axum::IntoResponse;
@@ -26,7 +26,9 @@ pub struct ListQuery {
     q: String,
     #[serde(default)]
     region: String,
+    #[serde(default, deserialize_with = "empty_string_as_none")]
     user_id: Option<i64>,
+    #[serde(default, deserialize_with = "empty_string_as_none")]
     ledger_id: Option<i64>,
     #[serde(default)]
     pick_for: String,
@@ -36,6 +38,8 @@ pub struct ListQuery {
 #[template(path = "brands_list.html")]
 struct BrandsListTemplate {
     display_name: String,
+    current_user_id: i64,
+    current_user_avatar: Option<String>,
     brands: Vec<Brand>,
     owner_display_name: Option<String>,
     q: String,
@@ -97,6 +101,8 @@ async fn list(
 
     BrandsListTemplate {
         display_name: current_user.display_name,
+        current_user_id: current_user.id,
+        current_user_avatar: current_user.avatar_image_path,
         brands,
         owner_display_name,
         q: query.q,
@@ -153,6 +159,8 @@ const BRAND_TEMPLATES_CIGAR: [&str; 2] = ["KRAKEN", "Bonche"];
 #[template(path = "brand_new.html")]
 struct BrandNewTemplate {
     display_name: String,
+    current_user_id: i64,
+    current_user_avatar: Option<String>,
     error: Option<String>,
     name: String,
     region: String,
@@ -168,6 +176,8 @@ struct BrandNewTemplate {
 async fn new_form(current_user: CurrentUser) -> impl IntoResponse {
     BrandNewTemplate {
         display_name: current_user.display_name,
+        current_user_id: current_user.id,
+        current_user_avatar: current_user.avatar_image_path,
         error: None,
         name: String::new(),
         region: String::new(),
@@ -236,6 +246,8 @@ async fn create(
         |error: String, name: String, region: String, reading: String, description: String| {
             BrandNewTemplate {
                 display_name: current_user.display_name.clone(),
+                current_user_id: current_user.id,
+                current_user_avatar: current_user.avatar_image_path.clone(),
                 error: Some(error),
                 kind_options: brand_kind_options(&primary_kind),
                 name,
@@ -321,6 +333,8 @@ impl FlavorSummary {
 #[template(path = "brand_show.html")]
 struct BrandShowTemplate {
     display_name: String,
+    current_user_id: i64,
+    current_user_avatar: Option<String>,
     brand: Brand,
     flavors: Vec<FlavorSummary>,
     is_owner: bool,
@@ -356,6 +370,8 @@ async fn show(
 
     BrandShowTemplate {
         display_name: current_user.display_name,
+        current_user_id: current_user.id,
+        current_user_avatar: current_user.avatar_image_path,
         brand,
         flavors,
         is_owner,
@@ -367,6 +383,8 @@ async fn show(
 #[template(path = "brand_edit.html")]
 struct BrandEditTemplate {
     display_name: String,
+    current_user_id: i64,
+    current_user_avatar: Option<String>,
     brand: Brand,
     kind_options: Vec<BrandKindOption>,
 }
@@ -395,6 +413,8 @@ async fn edit_form(
     let kind_options = brand_kind_options(brand.primary_kind.as_deref().unwrap_or(""));
     BrandEditTemplate {
         display_name: current_user.display_name,
+        current_user_id: current_user.id,
+        current_user_avatar: current_user.avatar_image_path,
         brand,
         kind_options,
     }

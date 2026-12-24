@@ -1,6 +1,6 @@
 use crate::auth::CurrentUser;
 use crate::ledger::{self, LedgerOption};
-use crate::models::FlavorKind;
+use crate::models::{empty_string_as_none, FlavorKind};
 use crate::state::AppState;
 use askama::Template;
 use askama_axum::IntoResponse;
@@ -63,10 +63,13 @@ struct KindOption {
 pub struct MixSearchQuery {
     #[serde(default)]
     q: String,
+    #[serde(default, deserialize_with = "empty_string_as_none")]
     brand_id: Option<i64>,
     #[serde(default)]
     kind: String,
+    #[serde(default, deserialize_with = "empty_string_as_none")]
     user_id: Option<i64>,
+    #[serde(default, deserialize_with = "empty_string_as_none")]
     ledger_id: Option<i64>,
 }
 
@@ -74,6 +77,8 @@ pub struct MixSearchQuery {
 #[template(path = "mixes_list.html")]
 struct MixesListTemplate {
     display_name: String,
+    current_user_id: i64,
+    current_user_avatar: Option<String>,
     mixes: Vec<MixCard>,
     q: String,
     brand_options: Vec<BrandFilterOption>,
@@ -197,6 +202,8 @@ async fn list(
 
     MixesListTemplate {
         display_name: current_user.display_name,
+        current_user_id: current_user.id,
+        current_user_avatar: current_user.avatar_image_path.clone(),
         mixes: mix_cards,
         q: query.q,
         brand_options,
@@ -227,6 +234,8 @@ struct FlavorCheckOption {
 #[template(path = "mix_new.html")]
 struct MixNewTemplate {
     display_name: String,
+    current_user_id: i64,
+    current_user_avatar: Option<String>,
     error: Option<String>,
     flavor_options: Vec<FlavorCheckOption>,
 }
@@ -257,6 +266,8 @@ async fn new_form(
     let ledger_id = ledger::active_ledger_id(&session, &state, current_user.id).await;
     MixNewTemplate {
         display_name: current_user.display_name,
+        current_user_id: current_user.id,
+        current_user_avatar: current_user.avatar_image_path.clone(),
         error: None,
         flavor_options: load_flavor_options(&state, ledger_id).await,
     }
@@ -324,6 +335,8 @@ async fn create(
     if name.is_empty() {
         return MixNewTemplate {
             display_name: current_user.display_name,
+            current_user_id: current_user.id,
+            current_user_avatar: current_user.avatar_image_path.clone(),
             error: Some("ミックス名を入力してください。".to_string()),
             flavor_options: load_flavor_options(&state, ledger_id).await,
         }
@@ -332,6 +345,8 @@ async fn create(
     if flavor_ids.is_empty() {
         return MixNewTemplate {
             display_name: current_user.display_name,
+            current_user_id: current_user.id,
+            current_user_avatar: current_user.avatar_image_path.clone(),
             error: Some("使用するフレーバーを1つ以上選択してください。".to_string()),
             flavor_options: load_flavor_options(&state, ledger_id).await,
         }
@@ -360,6 +375,8 @@ async fn create(
         Err(_) => {
             return MixNewTemplate {
                 display_name: current_user.display_name,
+                current_user_id: current_user.id,
+                current_user_avatar: current_user.avatar_image_path.clone(),
                 error: Some("同名のミックスが既に登録されています。".to_string()),
                 flavor_options: load_flavor_options(&state, ledger_id).await,
             }
@@ -423,6 +440,8 @@ struct CommentView {
 #[template(path = "mix_show.html")]
 struct MixShowTemplate {
     display_name: String,
+    current_user_id: i64,
+    current_user_avatar: Option<String>,
     id: i64,
     name: String,
     owner_user_id: i64,
@@ -520,6 +539,8 @@ async fn show(
 
     MixShowTemplate {
         display_name: current_user.display_name,
+        current_user_id: current_user.id,
+        current_user_avatar: current_user.avatar_image_path.clone(),
         id: mix.id,
         name: mix.name,
         owner_user_id: mix.owner_user_id,

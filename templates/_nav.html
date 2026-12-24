@@ -6,7 +6,14 @@
   <a href="/ledgers">台帳</a>
   <a href="/taste-categories">味の系統</a>
   <a href="/users">ユーザー一覧</a>
-  <span class="app-nav-user">{{ display_name }} さん</span>
+  <a class="app-nav-user" href="/users/{{ current_user_id }}">
+    {% if let Some(path) = current_user_avatar %}
+    <img class="app-nav-avatar" src="/uploads/{{ path }}" alt="">
+    {% else %}
+    <span class="app-nav-avatar app-nav-avatar--placeholder"></span>
+    {% endif %}
+    {{ display_name }} さん
+  </a>
   <form method="post" action="/logout" class="inline-form">
     <button type="submit">ログアウト</button>
   </form>

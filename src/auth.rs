@@ -33,6 +33,7 @@ pub struct CurrentUser {
     pub username: String,
     pub display_name: String,
     pub is_admin: bool,
+    pub avatar_image_path: Option<String>,
 }
 
 #[async_trait]
@@ -54,7 +55,7 @@ impl FromRequestParts<AppState> for CurrentUser {
             .ok_or_else(|| Redirect::to("/login"))?;
 
         sqlx::query_as::<_, CurrentUser>(
-            "SELECT id, username, display_name, is_admin FROM users WHERE id = ?",
+            "SELECT id, username, display_name, is_admin, avatar_image_path FROM users WHERE id = ?",
         )
         .bind(user_id)
         .fetch_optional(&state.db)

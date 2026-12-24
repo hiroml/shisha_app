@@ -1,4 +1,4 @@
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 pub fn none_if_empty(s: &str) -> Option<String> {
     let trimmed = s.trim();
@@ -6,6 +6,23 @@ pub fn none_if_empty(s: &str) -> Option<String> {
         None
     } else {
         Some(trimmed.to_string())
+    }
+}
+
+/// `<select>`の「すべて」用の空文字オプション(`value=""`)がそのままcrateクエリ文字列として
+/// 送られても、`Option<i64>`等のクエリパラメータが空文字でパース失敗しないようにする。
+/// `#[serde(default, deserialize_with = "empty_string_as_none")]` と組み合わせて使う。
+pub fn empty_string_as_none<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: std::str::FromStr,
+{
+    let opt = Option::<String>::deserialize(deserializer)?;
+    match opt.as_deref() {
+        None | Some("") => Ok(None),
+        Some(s) => s.parse().map(Some).map_err(|_| {
+            serde::de::Error::custom("invalid value for optional numeric query parameter")
+        }),
     }
 }
 

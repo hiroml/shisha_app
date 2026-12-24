@@ -118,6 +118,26 @@ a {
   margin-left: auto;
   white-space: nowrap;
   opacity: 0.8;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--fg);
+  text-decoration: none;
+}
+.app-nav-user:hover {
+  opacity: 1;
+  color: var(--accent);
+}
+.app-nav-avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+.app-nav-avatar--placeholder {
+  background: var(--border);
+  display: inline-block;
 }
 @media (max-width: 640px) {
   .app-header {

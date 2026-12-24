@@ -1,7 +1,7 @@
 use crate::auth::CurrentUser;
 use crate::image_upload::save_uploaded_image;
 use crate::ledger::{self, LedgerOption};
-use crate::models::{none_if_empty, remaining_band, FlavorKind};
+use crate::models::{empty_string_as_none, none_if_empty, remaining_band, FlavorKind};
 use crate::state::AppState;
 use crate::taste_category;
 use askama::Template;
@@ -56,9 +56,13 @@ pub struct FlavorSearchQuery {
     q: String,
     #[serde(default)]
     kind: String,
+    #[serde(default, deserialize_with = "empty_string_as_none")]
     taste_category_id: Option<i64>,
+    #[serde(default, deserialize_with = "empty_string_as_none")]
     brand_id: Option<i64>,
+    #[serde(default, deserialize_with = "empty_string_as_none")]
     user_id: Option<i64>,
+    #[serde(default, deserialize_with = "empty_string_as_none")]
     ledger_id: Option<i64>,
 }
 
@@ -84,6 +88,8 @@ struct BrandFilterOption {
 #[template(path = "flavors_list.html")]
 struct FlavorsListTemplate {
     display_name: String,
+    current_user_id: i64,
+    current_user_avatar: Option<String>,
     flavors: Vec<FlavorListItem>,
     q: String,
     kind_options: Vec<KindOption>,
@@ -191,6 +197,8 @@ async fn list(
 
     FlavorsListTemplate {
         display_name: current_user.display_name,
+        current_user_id: current_user.id,
+        current_user_avatar: current_user.avatar_image_path.clone(),
         flavors,
         q: query.q,
         kind_options,
@@ -232,6 +240,7 @@ struct TasteTagOption {
 
 #[derive(Debug, Deserialize)]
 pub struct NewFlavorQuery {
+    #[serde(default, deserialize_with = "empty_string_as_none")]
     brand_id: Option<i64>,
 }
 
@@ -249,6 +258,8 @@ struct FlavorFormInput {
 #[template(path = "flavor_new.html")]
 struct FlavorNewTemplate {
     display_name: String,
+    current_user_id: i64,
+    current_user_avatar: Option<String>,
     error: Option<String>,
     name: String,
     reading: String,
@@ -321,6 +332,8 @@ async fn new_form(
     };
     FlavorNewTemplate {
         display_name: current_user.display_name,
+        current_user_id: current_user.id,
+        current_user_avatar: current_user.avatar_image_path.clone(),
         error: None,
         name: String::new(),
         reading: String::new(),
@@ -345,6 +358,8 @@ async fn flavor_new_error(
     };
     FlavorNewTemplate {
         display_name: current_user.display_name.clone(),
+        current_user_id: current_user.id,
+        current_user_avatar: current_user.avatar_image_path.clone(),
         error: Some(message),
         name: input.name.clone(),
         reading: input.reading.clone(),
@@ -568,6 +583,8 @@ struct MixUsage {
 #[template(path = "flavor_show.html")]
 struct FlavorShowTemplate {
     display_name: String,
+    current_user_id: i64,
+    current_user_avatar: Option<String>,
     id: i64,
     name: String,
     owner_user_id: i64,
@@ -693,6 +710,8 @@ async fn show(
 
     FlavorShowTemplate {
         display_name: current_user.display_name,
+        current_user_id: current_user.id,
+        current_user_avatar: current_user.avatar_image_path.clone(),
         id: flavor.id,
         name: flavor.name,
         owner_user_id: flavor.owner_user_id,
@@ -822,6 +841,8 @@ struct FlavorEditRow {
 #[template(path = "flavor_edit.html")]
 struct FlavorEditTemplate {
     display_name: String,
+    current_user_id: i64,
+    current_user_avatar: Option<String>,
     id: i64,
     name: String,
     box_image_path: Option<String>,
@@ -865,6 +886,8 @@ async fn edit_form(
 
     FlavorEditTemplate {
         display_name: current_user.display_name,
+        current_user_id: current_user.id,
+        current_user_avatar: current_user.avatar_image_path.clone(),
         id: flavor.id,
         name: flavor.name,
         box_image_path: flavor.box_image_path,

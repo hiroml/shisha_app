@@ -1,6 +1,6 @@
 use crate::auth::CurrentUser;
 use crate::ledger::{self, LedgerOption};
-use crate::models::{remaining_band, FlavorKind};
+use crate::models::{empty_string_as_none, remaining_band, FlavorKind};
 use crate::state::AppState;
 use askama::Template;
 use askama_axum::IntoResponse;
@@ -46,12 +46,15 @@ pub struct InventoryQuery {
     q: String,
     #[serde(default)]
     kind: String,
+    #[serde(default, deserialize_with = "empty_string_as_none")]
     brand_id: Option<i64>,
     #[serde(default = "default_sort")]
     sort: String,
     #[serde(default = "default_dir")]
     dir: String,
+    #[serde(default, deserialize_with = "empty_string_as_none")]
     user_id: Option<i64>,
+    #[serde(default, deserialize_with = "empty_string_as_none")]
     ledger_id: Option<i64>,
 }
 
@@ -91,6 +94,8 @@ struct KindOption {
 #[template(path = "inventory.html")]
 struct InventoryTemplate {
     display_name: String,
+    current_user_id: i64,
+    current_user_avatar: Option<String>,
     rows: Vec<InventoryRow>,
     q: String,
     kind_options: Vec<KindOption>,
@@ -232,6 +237,8 @@ async fn show(
 
     InventoryTemplate {
         display_name: current_user.display_name,
+        current_user_id: current_user.id,
+        current_user_avatar: current_user.avatar_image_path,
         rows,
         q: query.q,
         kind_options,

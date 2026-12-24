@@ -27,6 +27,7 @@ struct UserRow {
 struct UsersListTemplate {
     display_name: String,
     current_user_id: i64,
+    current_user_avatar: Option<String>,
     users: Vec<UserRow>,
 }
 
@@ -40,6 +41,7 @@ async fn list(current_user: CurrentUser, State(state): State<AppState>) -> impl 
     UsersListTemplate {
         display_name: current_user.display_name,
         current_user_id: current_user.id,
+        current_user_avatar: current_user.avatar_image_path,
         users,
     }
 }
@@ -63,6 +65,8 @@ struct RecentFlavor {
 #[template(path = "user_show.html")]
 struct UserShowTemplate {
     display_name: String,
+    current_user_id: i64,
+    current_user_avatar: Option<String>,
     profile_user_id: i64,
     profile_display_name: String,
     bio: Option<String>,
@@ -120,6 +124,8 @@ async fn show(
 
     UserShowTemplate {
         display_name: current_user.display_name,
+        current_user_id: current_user.id,
+        current_user_avatar: current_user.avatar_image_path.clone(),
         profile_user_id: user.id,
         profile_display_name: user.display_name,
         bio: user.bio,
@@ -137,6 +143,8 @@ async fn show(
 #[template(path = "profile_edit.html")]
 struct ProfileEditTemplate {
     display_name: String,
+    current_user_id: i64,
+    current_user_avatar: Option<String>,
     bio: Option<String>,
     avatar_image_path: Option<String>,
 }
@@ -155,6 +163,8 @@ async fn edit_form(current_user: CurrentUser, State(state): State<AppState>) -> 
 
     ProfileEditTemplate {
         display_name: current_user.display_name,
+        current_user_id: current_user.id,
+        current_user_avatar: current_user.avatar_image_path,
         bio,
         avatar_image_path,
     }

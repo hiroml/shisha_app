@@ -26,6 +26,8 @@ struct TasteCategoryRow {
 #[template(path = "taste_categories.html")]
 struct TasteCategoriesTemplate {
     display_name: String,
+    current_user_id: i64,
+    current_user_avatar: Option<String>,
     error: Option<String>,
     ledger_name: String,
     categories: Vec<TasteCategoryRow>,
@@ -58,6 +60,8 @@ async fn render(
 
     TasteCategoriesTemplate {
         display_name: current_user.display_name.clone(),
+        current_user_id: current_user.id,
+        current_user_avatar: current_user.avatar_image_path.clone(),
         error,
         ledger_name,
         categories,
