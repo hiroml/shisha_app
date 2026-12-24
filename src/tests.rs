@@ -799,3 +799,38 @@ async fn every_famous_brand_gets_its_logo_by_name() {
             .unwrap();
     assert_eq!(missing, []);
 }
+
+#[tokio::test]
+async fn only_untouched_descriptions_are_refreshed() {
+    let app = App::new().await;
+    app.register("owner").await;
+    let old = include_str!("old_brand_descriptions.tsv")
+        .lines()
+        .filter_map(|l| l.split_once('\t'))
+        .filter(|(slug, _)| *slug == "darkside")
+        .map(|(_, text)| text.to_string());
+    // 名前を変えていても、説明が以前のままなら更新する。
+    let texts: Vec<String> = old.chain(["自分で書いた説明".to_string()]).collect();
+    assert!(texts.len() > 2);
+    for (i, text) in texts.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO brands (owner_user_id, ledger_id, name, description) VALUES (1, 1, ?, ?)",
+        )
+        .bind(format!("Brand {i}"))
+        .bind(text)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    }
+    crate::brand_templates::refresh_descriptions(&app.db).await;
+    let after: Vec<(String,)> = sqlx::query_as("SELECT description FROM brands ORDER BY id")
+        .fetch_all(&app.db)
+        .await
+        .unwrap();
+    let latest = crate::brand_templates::find("darkside")
+        .unwrap()
+        .description;
+    let (own, refreshed) = after.split_last().unwrap();
+    assert_eq!(own.0, "自分で書いた説明");
+    assert!(refreshed.iter().all(|(text,)| text == latest));
+}

@@ -48,6 +48,7 @@
 
 ## 概要の主な出典
 
+- 2026-12-24の再詳細化（250〜450文字）: 各ブランドの https://smokedex.info/en/shisha/brand/ のページ , https://korodo.tr/en/ , https://chabacco.us/ , https://debajtobacco.com/ , https://www.khaleejtobacco.com/ , https://hookahbattle.com/en/brand/mezza-tobacco/ , https://hookahbattle.com/en/brand/oduman/
 - Jibiar: https://www.jibiartobacco.com/ , https://smokedex.info/en/shisha/brand/jibiar , https://htreviews.org/tobaccos/jibiar
 - Bang Bang: https://htreviews.org/tobaccos/bang-bang , https://smokedex.info/en/shisha/brand/bang-bang （葉の種類は記載がなく、強さが中〜軽めのためブロンドとした）
 - Azure: https://www.azuretobacco.com/ , https://help.hookah-shisha.com/portal/en/kb/articles/what-is-the-difference-between-azure-gold-and-azure-black

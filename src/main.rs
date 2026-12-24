@@ -61,6 +61,7 @@ async fn build_app(
     google: Option<google::GoogleConfig>,
 ) -> Router {
     brand_templates::fill_missing_logos(&pool, &upload_dir).await;
+    brand_templates::refresh_descriptions(&pool).await;
 
     let state = state::AppState {
         db: pool.clone(),
