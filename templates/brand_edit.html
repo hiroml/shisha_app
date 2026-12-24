@@ -32,9 +32,9 @@
       <textarea name="description">{% if let Some(d) = brand.description %}{{ d }}{% endif %}</textarea>
     </label>
     <label>
-      ロゴ画像を変更（任意、ドラッグ&ドロップも可）
+      ロゴ画像を変更（任意、ドラッグ&ドロップや貼り付けも可）
       <span class="dropzone" data-dropzone="logo-edit-input">
-        <input type="file" id="logo-edit-input" name="logo" accept="image/jpeg,image/png,image/webp" data-preview="logo-edit-preview">
+        <input type="file" id="logo-edit-input" name="logo" accept="image/jpeg,image/png,image/webp,image/avif" data-preview="logo-edit-preview">
         <span class="dropzone-label">クリックまたはドラッグ&ドロップで画像を選択</span>
       </span>
     </label>

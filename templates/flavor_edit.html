@@ -20,6 +20,7 @@
       容量（満タン時のグラム数、任意。設定すると残量をグラムで入力できます）
       <input type="number" name="capacity_grams" min="0" step="1" value="{% if let Some(c) = capacity_grams %}{{ c }}{% endif %}">
     </label>
+    {% include "_capacity_presets.html" %}
     <label>種類</label>
     <div class="kind-toggle">
       {% for opt in kind_options %}
@@ -35,9 +36,9 @@
       {% endfor %}
     </div>
     <label>
-      画像を変更（任意、ドラッグ&ドロップも可）
+      画像を変更（任意、ドラッグ&ドロップや貼り付けも可）
       <span class="dropzone" data-dropzone="box-image-edit-input">
-        <input type="file" id="box-image-edit-input" name="box_image" accept="image/jpeg,image/png,image/webp" data-preview="box-image-edit-preview">
+        <input type="file" id="box-image-edit-input" name="box_image" accept="image/jpeg,image/png,image/webp,image/avif" data-preview="box-image-edit-preview">
         <span class="dropzone-label">クリックまたはドラッグ&ドロップで画像を選択</span>
       </span>
     </label>

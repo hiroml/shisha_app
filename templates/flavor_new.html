@@ -42,6 +42,7 @@
       内容量（満タン時のグラム数、任意。入力すると残量をグラムで管理できます）
       <input type="number" name="capacity_grams" min="0.1" step="any" inputmode="decimal" value="{{ capacity_grams }}" placeholder="例: 250">
     </label>
+    {% include "_capacity_presets.html" %}
     <label>種類</label>
     <div class="kind-toggle">
       {% for opt in kind_options %}
@@ -57,9 +58,9 @@
       {% endfor %}
     </div>
     <label>
-      箱の画像（任意。なければフレーバー名を代わりに表示します。JPEG/PNG/WebP、5MBまで。ドラッグ&ドロップも可）
+      箱の画像（任意。なければフレーバー名を代わりに表示します。JPEG/PNG/WebP/AVIF、5MBまで。ドラッグ&ドロップや貼り付けも可）
       <span class="dropzone" data-dropzone="box_image-input">
-        <input type="file" id="box_image-input" name="box_image" accept="image/jpeg,image/png,image/webp" data-preview="box-image-preview">
+        <input type="file" id="box_image-input" name="box_image" accept="image/jpeg,image/png,image/webp,image/avif" data-preview="box-image-preview">
         <span class="dropzone-label">クリックまたはドラッグ&ドロップで画像を選択</span>
       </span>
     </label>

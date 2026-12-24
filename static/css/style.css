@@ -123,6 +123,9 @@ a {
   min-width: 0;
 }
 .app-nav a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
   color: var(--fg);
   white-space: nowrap;
   padding: 0.3rem 0.2rem;
@@ -137,6 +140,21 @@ a {
 }
 .app-nav a:hover {
   color: var(--accent);
+}
+.nav-icon {
+  width: 1.15em;
+  height: 1.15em;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.app-nav .inline-form button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
 }
 .app-nav-user {
   margin-left: auto;
@@ -1310,6 +1328,7 @@ textarea {
     visibility: visible;
   }
   .js .app-nav a {
+    gap: 0.7rem;
     padding: 0.7rem 0.5rem;
   }
   .js .app-nav-user {
@@ -1373,4 +1392,25 @@ textarea {
 .auth-google {
   display: block;
   text-align: center;
+}
+.auth-form .paste-button {
+  width: auto;
+  margin-bottom: 1rem;
+  background: var(--card-bg);
+  color: var(--fg);
+  border: 1px solid var(--border);
+}
+.capacity-presets {
+  display: none;
+}
+.js .capacity-presets {
+  display: flex;
+  gap: 0.5rem;
+  margin: -0.4rem 0 1rem;
+}
+.auth-form .capacity-presets button {
+  width: auto;
+  background: var(--card-bg);
+  color: var(--fg);
+  border: 1px solid var(--border);
 }

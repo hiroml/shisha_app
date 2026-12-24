@@ -13,9 +13,9 @@
       <textarea name="bio" placeholder="自己紹介を書く">{% if let Some(b) = bio %}{{ b }}{% endif %}</textarea>
     </label>
     <label>
-      アバター画像を変更（任意、ドラッグ&ドロップも可）
+      アバター画像を変更（任意、ドラッグ&ドロップや貼り付けも可）
       <span class="dropzone" data-dropzone="avatar-input">
-        <input type="file" id="avatar-input" name="avatar" accept="image/jpeg,image/png,image/webp" data-preview="avatar-preview">
+        <input type="file" id="avatar-input" name="avatar" accept="image/jpeg,image/png,image/webp,image/avif" data-preview="avatar-preview">
         <span class="dropzone-label">クリックまたはドラッグ&ドロップで画像を選択</span>
       </span>
     </label>

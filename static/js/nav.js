@@ -36,6 +36,13 @@
       });
     });
 
+    // 内容量のショートカットボタン
+    document.querySelectorAll("[data-capacity-preset]").forEach((button) => {
+      button.addEventListener("click", () => {
+        button.closest("form").elements.capacity_grams.value = button.dataset.capacityPreset;
+      });
+    });
+
     const shareUrl = document.querySelector("[data-share-url]");
     if (shareUrl) {
       shareUrl.value = window.location.origin + shareUrl.value;
