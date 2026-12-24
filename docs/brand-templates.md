@@ -6,9 +6,9 @@
 
 1. 下の表のファイル名で`static/images/brand-logos/`に保存する（`.png`のほか`.jpg` `.webp`も可）。
 2. コミットしてデプロイすると、ブランド一覧に表示され、以後の登録時にも使われる。
-3. 登録済みのブランドには反映されないので、ブランド編集画面から画像を設定する。
+3. ロゴのない登録済みブランドには、名前かよみがなが一致すれば起動時に自動で補われる（自分でロゴを削除したブランドは除く）。すでに別の画像があるブランドは変わらない。
 
-**登録済み**の28件は正方形（600×600px）に整えてある（debajは元画像が約100px、Al Fakhamahは200pxと小さく粗い）。新しく追加する画像も、背景つきの正方形にすると一覧できれいに揃う。
+**登録済み**の30件は正方形（600×600px）に整えてある（debajは元画像が約100px、Al Fakhamahは200pxと小さく粗い）。新しく追加する画像も、背景つきの正方形にすると一覧できれいに揃う。
 
 「未確認」はサイトを開いて確かめていないURL、「販売店」「紹介サイト」は公式サイトが見つからなかったもの。空欄は候補も見つかっていない。
 
@@ -19,7 +19,7 @@
 | starline | `starline.png` | **登録済み** https://www.hookahvault.com/collections/starline-hookah-tobacco （販売店） |
 | tombacco | `tombacco.png` | **登録済み** https://tombacco.co.id/ |
 | Al Fakher | `al-fakher.png` | **登録済み** https://www.alfakher.com |
-| Mazaya | `mazaya.png` | **要差し替え**（前回のファイルは別会社MAZAYA ALUMINUMのロゴ）。 https://smokedex.info/en/shisha/brand/mazaya （販売店） |
+| Mazaya | `mazaya.png` | **登録済み** https://hookahbattle.com/en/brand/mazaya/ （紹介サイト。https://officialmazayafamily.com/ と同じ図柄） |
 | Al Waha | `al-waha.png` | **登録済み**  |
 | Afzal | `afzal.png` | **登録済み**  |
 | Starbuzz | `starbuzz.png` | **登録済み** https://starbuzztobacco.com |
@@ -42,7 +42,7 @@
 | KISMET | `kismet.png` | **登録済み** https://smokedex.info/en/kismet-noir-black-honey （販売店） |
 | MEZZA | `mezza.png` | **登録済み** https://hookahbattle.com/en/brand/mezza-tobacco/ （紹介サイト） |
 | DEUS | `deus.png` | **登録済み**  |
-| KRAKEN | `kraken.png` | https://hookahjunkie.com/collections/kraken-hookah-tobacco （販売店） |
+| KRAKEN | `kraken.png` | **登録済み** https://htreviews.org/tobaccos/kraken （紹介サイト） |
 | Bonche | `bonche.png` | **登録済み** https://thehookahlab.com/products/bonche-coffee-hookah-shisha-flavor （販売店） |
 
 ## 概要の主な出典
