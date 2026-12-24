@@ -4,6 +4,7 @@ mod brand_templates;
 pub mod db;
 mod image_upload;
 mod ledger;
+mod login_limit;
 mod models;
 mod routes;
 mod state;
@@ -49,6 +50,7 @@ async fn build_app(pool: sqlx::SqlitePool, upload_dir: String, cookie_secure: bo
     let state = state::AppState {
         db: pool.clone(),
         upload_dir: upload_dir.clone(),
+        login_limiter: Default::default(),
     };
 
     let session_store = SqliteStore::new(pool);

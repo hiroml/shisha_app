@@ -394,3 +394,28 @@ async fn lists_show_the_number_of_matches() {
         assert!(page.contains(expected), "{uri}");
     }
 }
+
+#[tokio::test]
+async fn repeated_login_failures_are_blocked() {
+    let app = App::new().await;
+    app.register("owner").await;
+    let login = |password: &'static str| {
+        let app = &app;
+        async move {
+            let form = format!("username=owner&password={password}");
+            app.post("", "/login", &form).await
+        }
+    };
+    // 成功すると失敗回数は消える。
+    for _ in 0..4 {
+        assert_eq!(login("wrong").await.status, StatusCode::OK);
+    }
+    assert_eq!(login("password1").await.location, "/");
+    for _ in 0..5 {
+        assert_eq!(login("wrong").await.status, StatusCode::OK);
+    }
+    // 停止中は正しいパスワードでも入れない。
+    let blocked = login("password1").await;
+    assert_eq!(blocked.status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(blocked.body.contains("一時的に停止しています"));
+}

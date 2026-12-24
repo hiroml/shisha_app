@@ -52,12 +52,15 @@ description: Shisha Cellar（自宅シーシャフレーバー管理アプリ）
 
 ## 認証（実装済み）
 - パスワードハッシュ: `argon2`（`src/auth.rs` の `hash_password`/`verify_password`）。
-- セッション: `tower-sessions`(0.12系) + `tower-sessions-sqlx-store`(0.13、sqliteフィーチャ)。同じSQLiteプールにセッションテーブルを自動マイグレーション（`SqliteStore::migrate()`）。tower-sessionsとtower-sessions-sqlx-storeはバージョンの組み合わせに注意（core crateのバージョンが一致しないと`SessionStore`トレイトの不一致でコンパイルエラーになる。現状は`tower-sessions = "0.12"` + `tower-sessions-sqlx-store = "0.13"`で解決）。
+- セッション: `tower-sessions`(0.15系) + `tower-sessions-sqlx-store`(0.16、sqliteフィーチャ)。同じSQLiteプールにセッションテーブルを自動マイグレーション（`SqliteStore::migrate()`）。tower-sessionsとtower-sessions-sqlx-storeはバージョンの組み合わせに注意（core crateのバージョンが一致しないと`SessionStore`トレイトの不一致でコンパイルエラーになる。現状は`tower-sessions = "0.15"` + `tower-sessions-sqlx-store = "0.16"`で解決）。
 - Cookieの`Secure`属性は環境変数`COOKIE_SECURE`で制御（本番fly.tomlで`true`、ローカル`.env.example`で`false`）。HTTPS配信でないとブラウザがCookieを送らないため。
 - ログイン状態は `CurrentUser`（`src/auth.rs`）というAxum extractorで取得する。ハンドラ引数に`current_user: CurrentUser`を追加するだけで未ログイン時に自動で`/login`へリダイレクトされる。
 - **ユーザー登録はオープン登録**（誰でも`/register`から作成可能、招待制ではない）。
 - ルート: `GET/POST /register`, `GET/POST /login`, `POST /logout`（`src/routes/auth.rs`）。
-- CSRF対策やレート制限は未実装（現状のスコープ外、必要になったら追加検討）。
+- ログイン試行の回数制限: `src/login_limit.rs`。接続元（`Fly-Client-IP`）＋ユーザー名で5回/15分、接続元の合計で20回/15分。メモリ上で数えるため再起動でリセットされ、複数台構成にするならDBへ移す必要がある。新規登録には制限がない。
+- CSRFはSameSite=LaxのCookieで防いでいる（トークンは未実装）。
+- `Option<CurrentUser>`は未ログインでも開けるページ用（`OptionalFromRequestParts`を実装済み）。
+- テンプレートは`#[derive(Template, WebTemplate)]`を付けるとレスポンスとして返せる（`askama_web`）。ルートのパラメータは`/brands/{id}`の形で書く（axum 0.8）。
 
 ## 画面実装（実装済み）
 - ルート構成: `src/routes/{brands,flavors,mixes,users}.rs`。それぞれ一覧/新規作成/詳細のハンドラを持つ。

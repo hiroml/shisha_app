@@ -4,5 +4,5 @@
 
 ## 残っていること
 1. **ロゴ画像の残り20件**: 27件中7件は登録済み。`docs/brand-templates.md`の表のファイル名で`static/images/brand-logos/`に置くだけで反映される。
-2. **ユーザーの判断待ち**: `docs/requirements.md`の「改善案（QA待ち）」と「ブランチ整理の方針案」。
-3. **sqlx 0.9 / axum 0.8への更新**: 保留中。
+2. **ユーザーの判断待ち**: `docs/requirements.md`の「改善案（QA待ち）」。
+3. **DependabotのPR #2〜#6**: 依存の一括更新が`main`に入ったら閉じる。

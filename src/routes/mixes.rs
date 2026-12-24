@@ -4,8 +4,9 @@ use crate::ledger::{self, LedgerOption};
 use crate::models::{empty_string_as_none, none_if_empty, FlavorKind};
 use crate::state::AppState;
 use askama::Template;
-use askama_axum::IntoResponse;
+use askama_web::WebTemplate;
 use axum::extract::{Multipart, Path, Query, State};
+use axum::response::IntoResponse;
 use axum::response::Redirect;
 use axum::routing::{get, post};
 use axum::{Form, Router};
@@ -17,17 +18,17 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/mixes", get(list).post(create))
         .route("/mixes/new", get(new_form))
-        .route("/mixes/:id", get(show))
-        .route("/mixes/:id/rating", post(update_rating))
-        .route("/mixes/:id/notes", post(update_notes))
-        .route("/mixes/:id/visibility", post(update_visibility))
-        .route("/mixes/:id/edit", get(edit_form).post(update))
-        .route("/mixes/:id/delete", post(delete))
-        .route("/mixes/:id/consume", post(consume))
-        .route("/mixes/:id/makes/:log_id/undo", post(undo_make))
-        .route("/mixes/:id/comments", post(create_comment))
+        .route("/mixes/{id}", get(show))
+        .route("/mixes/{id}/rating", post(update_rating))
+        .route("/mixes/{id}/notes", post(update_notes))
+        .route("/mixes/{id}/visibility", post(update_visibility))
+        .route("/mixes/{id}/edit", get(edit_form).post(update))
+        .route("/mixes/{id}/delete", post(delete))
+        .route("/mixes/{id}/consume", post(consume))
+        .route("/mixes/{id}/makes/{log_id}/undo", post(undo_make))
+        .route("/mixes/{id}/comments", post(create_comment))
         .route(
-            "/mixes/:id/comments/:comment_id/delete",
+            "/mixes/{id}/comments/{comment_id}/delete",
             post(delete_comment),
         )
 }
@@ -78,7 +79,7 @@ pub struct MixSearchQuery {
     ledger_id: Option<i64>,
 }
 
-#[derive(Template)]
+#[derive(Template, WebTemplate)]
 #[template(path = "mixes_list.html")]
 struct MixesListTemplate {
     display_name: String,
@@ -274,7 +275,7 @@ struct MixItem {
     grams: Option<f64>,
 }
 
-#[derive(Template)]
+#[derive(Template, WebTemplate)]
 #[template(path = "mix_form.html")]
 struct MixFormTemplate {
     display_name: String,
@@ -297,7 +298,7 @@ async fn render_form(
     mix_id: Option<i64>,
     input: MixFormInput,
     error: Option<String>,
-) -> askama_axum::Response {
+) -> axum::response::Response {
     let rows = sqlx::query_as::<_, FlavorRow>(
         "SELECT f.id, f.name, b.id AS brand_id, b.name AS brand_name, f.flavor_kind
          FROM flavors f JOIN brands b ON b.id = f.brand_id
@@ -524,7 +525,7 @@ async fn create(
     State(state): State<AppState>,
     session: Session,
     multipart: Multipart,
-) -> askama_axum::Response {
+) -> axum::response::Response {
     let ledger_id = ledger::active_ledger_id(&session, &state, current_user.id).await;
     let input = read_form(multipart).await;
     match validate_and_save(&state, current_user.id, ledger_id, None, &input).await {
@@ -548,7 +549,7 @@ async fn edit_form(
     current_user: CurrentUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
-) -> askama_axum::Response {
+) -> axum::response::Response {
     let Some(ledger_id) = owned_mix_ledger(&state, id, current_user.id).await else {
         return Redirect::to("/mixes").into_response();
     };
@@ -591,7 +592,7 @@ async fn update(
     State(state): State<AppState>,
     Path(id): Path<i64>,
     multipart: Multipart,
-) -> askama_axum::Response {
+) -> axum::response::Response {
     let Some(ledger_id) = owned_mix_ledger(&state, id, current_user.id).await else {
         return Redirect::to("/mixes").into_response();
     };
@@ -687,7 +688,7 @@ struct CommentView {
     hidden_from_others: bool,
 }
 
-#[derive(Template)]
+#[derive(Template, WebTemplate)]
 #[template(path = "mix_show.html")]
 struct MixShowTemplate {
     display_name: String,

@@ -6,8 +6,9 @@ use crate::models::{empty_string_as_none, none_if_empty, remaining_band, FlavorK
 use crate::state::AppState;
 use crate::taste_category;
 use askama::Template;
-use askama_axum::IntoResponse;
+use askama_web::WebTemplate;
 use axum::extract::{Path, Query, State};
+use axum::response::IntoResponse;
 use axum::response::Redirect;
 use axum::routing::{get, post};
 use axum::{Form, Router};
@@ -18,11 +19,11 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/flavors", get(list).post(create))
         .route("/flavors/new", get(new_form))
-        .route("/flavors/:id", get(show))
-        .route("/flavors/:id/remaining", post(update_remaining))
-        .route("/flavors/:id/rating", post(update_rating))
-        .route("/flavors/:id/notes", post(update_notes))
-        .route("/flavors/:id/edit", get(edit_form).post(update_details))
+        .route("/flavors/{id}", get(show))
+        .route("/flavors/{id}/remaining", post(update_remaining))
+        .route("/flavors/{id}/rating", post(update_rating))
+        .route("/flavors/{id}/notes", post(update_notes))
+        .route("/flavors/{id}/edit", get(edit_form).post(update_details))
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -85,7 +86,7 @@ struct BrandFilterOption {
     selected: bool,
 }
 
-#[derive(Template)]
+#[derive(Template, WebTemplate)]
 #[template(path = "flavors_list.html")]
 struct FlavorsListTemplate {
     display_name: String,
@@ -261,7 +262,7 @@ struct FlavorFormInput {
     taste_tags: Vec<i64>,
 }
 
-#[derive(Template)]
+#[derive(Template, WebTemplate)]
 #[template(path = "flavor_new.html")]
 struct FlavorNewTemplate {
     display_name: String,
@@ -359,7 +360,7 @@ async fn flavor_new_error(
     session: &Session,
     input: &FlavorFormInput,
     message: String,
-) -> askama_axum::Response {
+) -> axum::response::Response {
     let selected_brand = load_selected_brand(state, current_user.id, input.brand_id).await;
     let category_ledger_id = match &selected_brand {
         Some(b) => b.ledger_id,
@@ -438,7 +439,7 @@ async fn create(
     State(state): State<AppState>,
     session: Session,
     mut multipart: axum::extract::Multipart,
-) -> askama_axum::Response {
+) -> axum::response::Response {
     let ledger_id = ledger::active_ledger_id(&session, &state, current_user.id).await;
     let mut input = FlavorFormInput::default();
     let mut box_image_path: Option<String> = None;
@@ -589,7 +590,7 @@ struct MixUsage {
     ratio_percent: Option<f64>,
 }
 
-#[derive(Template)]
+#[derive(Template, WebTemplate)]
 #[template(path = "flavor_show.html")]
 struct FlavorShowTemplate {
     display_name: String,
@@ -869,7 +870,7 @@ struct FlavorEditRow {
     capacity_grams: Option<f64>,
 }
 
-#[derive(Template)]
+#[derive(Template, WebTemplate)]
 #[template(path = "flavor_edit.html")]
 struct FlavorEditTemplate {
     display_name: String,

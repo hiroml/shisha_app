@@ -6,8 +6,9 @@ use crate::ledger::{self, LedgerOption};
 use crate::models::{empty_string_as_none, none_if_empty, Brand, FlavorKind};
 use crate::state::AppState;
 use askama::Template;
-use askama_axum::IntoResponse;
+use askama_web::WebTemplate;
 use axum::extract::{Multipart, Path, Query, State};
+use axum::response::IntoResponse;
 use axum::response::Redirect;
 use axum::routing::{get, post};
 use axum::{Form, Router};
@@ -19,8 +20,8 @@ pub fn router() -> Router<AppState> {
         .route("/brands", get(list).post(create))
         .route("/brands/new", get(new_form))
         .route("/brands/from-template", post(create_from_template))
-        .route("/brands/:id", get(show))
-        .route("/brands/:id/edit", get(edit_form).post(update))
+        .route("/brands/{id}", get(show))
+        .route("/brands/{id}/edit", get(edit_form).post(update))
 }
 
 #[derive(Debug, Deserialize)]
@@ -37,7 +38,7 @@ pub struct ListQuery {
     pick_for: String,
 }
 
-#[derive(Template)]
+#[derive(Template, WebTemplate)]
 #[template(path = "brands_list.html")]
 struct BrandsListTemplate {
     display_name: String,
@@ -262,7 +263,7 @@ fn brand_kind_options(selected_kind: &str) -> Vec<BrandKindOption> {
         .collect()
 }
 
-#[derive(Template)]
+#[derive(Template, WebTemplate)]
 #[template(path = "brand_new.html")]
 struct BrandNewTemplate {
     display_name: String,
@@ -427,7 +428,7 @@ impl FlavorSummary {
     }
 }
 
-#[derive(Template)]
+#[derive(Template, WebTemplate)]
 #[template(path = "brand_show.html")]
 struct BrandShowTemplate {
     display_name: String,
@@ -483,7 +484,7 @@ async fn show(
     .into_response()
 }
 
-#[derive(Template)]
+#[derive(Template, WebTemplate)]
 #[template(path = "brand_edit.html")]
 struct BrandEditTemplate {
     display_name: String,

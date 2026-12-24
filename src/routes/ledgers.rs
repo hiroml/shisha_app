@@ -2,8 +2,9 @@ use crate::auth::CurrentUser;
 use crate::ledger::{self, Ledger, SESSION_LEDGER_KEY};
 use crate::state::AppState;
 use askama::Template;
-use askama_axum::IntoResponse;
+use askama_web::WebTemplate;
 use axum::extract::{Path, State};
+use axum::response::IntoResponse;
 use axum::response::Redirect;
 use axum::routing::{get, post};
 use axum::{Form, Router};
@@ -13,9 +14,9 @@ use tower_sessions::Session;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/ledgers", get(list).post(create))
-        .route("/ledgers/:id/switch", post(switch))
-        .route("/ledgers/:id/rename", post(rename))
-        .route("/ledgers/:id/delete", post(delete))
+        .route("/ledgers/{id}/switch", post(switch))
+        .route("/ledgers/{id}/rename", post(rename))
+        .route("/ledgers/{id}/delete", post(delete))
 }
 
 struct LedgerRow {
@@ -27,7 +28,7 @@ struct LedgerRow {
     mix_count: i64,
 }
 
-#[derive(Template)]
+#[derive(Template, WebTemplate)]
 #[template(path = "ledgers.html")]
 struct LedgersTemplate {
     display_name: String,

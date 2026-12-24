@@ -4,12 +4,14 @@ use crate::ledger::{self, LedgerOption};
 use crate::models::{empty_string_as_none, remaining_band, FlavorKind};
 use crate::state::AppState;
 use askama::Template;
-use askama_axum::IntoResponse;
+use askama_web::WebTemplate;
 use axum::extract::{Query, State};
+use axum::response::IntoResponse;
 use axum::response::Redirect;
 use axum::routing::get;
 use axum::Router;
 use serde::Deserialize;
+use sqlx::AssertSqlSafe;
 use tower_sessions::Session;
 
 pub fn router() -> Router<AppState> {
@@ -92,7 +94,7 @@ struct KindOption {
     selected: bool,
 }
 
-#[derive(Template)]
+#[derive(Template, WebTemplate)]
 #[template(path = "inventory.html")]
 struct InventoryTemplate {
     display_name: String,
@@ -146,6 +148,7 @@ async fn show(
     let column = sort_column(&query.sort);
     let order_by = format!("{column} {dir}, f.name ASC");
 
+    // 埋め込むのは`sort_column`と`dir`の固定文字列だけ。入力値はすべてbindで渡す。
     let sql = format!(
         "SELECT f.id, f.name, b.name AS brand_name, f.flavor_kind, f.remaining_percent,
                 (SELECT AVG(rating) FROM flavor_ratings WHERE flavor_id = f.id) AS avg_rating
@@ -158,7 +161,7 @@ async fn show(
          ORDER BY {order_by}"
     );
 
-    let rows = sqlx::query_as::<_, InventoryRow>(&sql)
+    let rows = sqlx::query_as::<_, InventoryRow>(AssertSqlSafe(sql))
         .bind(target_ledger_id)
         .bind(&q_trim)
         .bind(&like)

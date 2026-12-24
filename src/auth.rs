@@ -2,10 +2,10 @@ use crate::state::AppState;
 use argon2::password_hash::rand_core::OsRng;
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::Argon2;
-use axum::async_trait;
-use axum::extract::FromRequestParts;
+use axum::extract::{FromRequestParts, OptionalFromRequestParts};
 use axum::http::request::Parts;
 use axum::response::Redirect;
+use std::convert::Infallible;
 use tower_sessions::Session;
 
 pub const SESSION_USER_ID_KEY: &str = "user_id";
@@ -36,7 +36,6 @@ pub struct CurrentUser {
     pub avatar_image_path: Option<String>,
 }
 
-#[async_trait]
 impl FromRequestParts<AppState> for CurrentUser {
     type Rejection = Redirect;
 
@@ -62,5 +61,21 @@ impl FromRequestParts<AppState> for CurrentUser {
         .await
         .map_err(|_| Redirect::to("/login"))?
         .ok_or_else(|| Redirect::to("/login"))
+    }
+}
+
+/// ログインしていなくても開けるページ用（`Option<CurrentUser>`）。
+impl OptionalFromRequestParts<AppState> for CurrentUser {
+    type Rejection = Infallible;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Option<Self>, Self::Rejection> {
+        Ok(
+            <Self as FromRequestParts<AppState>>::from_request_parts(parts, state)
+                .await
+                .ok(),
+        )
     }
 }

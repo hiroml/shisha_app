@@ -1,8 +1,9 @@
 use crate::auth::CurrentUser;
 use crate::state::AppState;
 use askama::Template;
-use askama_axum::IntoResponse;
+use askama_web::WebTemplate;
 use axum::extract::{Path, State};
+use axum::response::IntoResponse;
 use axum::response::Redirect;
 use axum::routing::{get, post};
 use axum::{Form, Router};
@@ -12,8 +13,8 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/admin", get(dashboard))
         .route("/admin/changelog", post(create_changelog))
-        .route("/admin/changelog/:id/delete", post(delete_changelog))
-        .route("/admin/requests/:id/toggle", post(toggle_request))
+        .route("/admin/changelog/{id}/delete", post(delete_changelog))
+        .route("/admin/requests/{id}/toggle", post(toggle_request))
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -32,7 +33,7 @@ struct RequestRow {
     created_on: String,
 }
 
-#[derive(Template)]
+#[derive(Template, WebTemplate)]
 #[template(path = "admin_dashboard.html")]
 struct AdminDashboardTemplate {
     display_name: String,
