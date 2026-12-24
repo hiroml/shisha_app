@@ -4,7 +4,11 @@
 {% block content %}
 <section>
   <div class="page-header">
-    <h2>{{ name }}</h2>
+    <div class="title-row">
+      <h2>{{ name }}</h2>
+      {% let mark_id = id %}{% let mark_value = mark.as_str() %}{% let mark_redirect = "" %}
+      {% include "_flavor_marks.html" %}
+    </div>
     <div class="button-group">
       {% if viewer.can_edit() %}
       <a class="button button--secondary" href="{{ viewer.base() }}/flavors/{{ id }}/edit">編集</a>

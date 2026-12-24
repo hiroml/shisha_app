@@ -1337,3 +1337,67 @@ async fn mixes_can_be_favorited_and_grouped() {
     let page = app.get(&owner, "/mixes").await.body;
     assert!(!page.contains("★ お気に入り") && page.contains("その他のミックス"));
 }
+
+#[tokio::test]
+async fn flavors_can_be_marked_and_filtered() {
+    let app = App::new().await;
+    let owner = app.register("owner").await;
+    let guest = app.register("guest").await;
+    app.seed_mix(&owner).await;
+    let fields = [
+        ("name", "Rose"),
+        ("new_brand_name", "B"),
+        ("flavor_kind", "dark"),
+    ];
+    app.post_multipart(&owner, "/flavors", &fields).await;
+
+    let form = "mark=favorite&redirect_to=%2Fflavors%3Fq%3Dx";
+    let page = app.post(&owner, "/flavors/1/mark", form).await;
+    assert_eq!(page.location, "/flavors?q=x");
+    // 付け替えると、前の目印は外れる。
+    app.post(&owner, "/flavors/2/mark", "mark=favorite").await;
+    let form = "mark=dislike&redirect_to=%2F%2Fevil.example";
+    let page = app.post(&owner, "/flavors/2/mark", form).await;
+    assert_eq!(page.location, "/flavors/2");
+    // 不正な値と他人の操作は無視する。
+    app.post(&owner, "/flavors/1/mark", "mark=bad").await;
+    app.post(&guest, "/flavors/1/mark", "mark=").await;
+
+    app.post(&owner, "/profile/share", "").await;
+    let shared = format!("/u/{}", app.share_token().await);
+    for (query, expected) in [
+        ("", vec!["Mint", "Grape", "Rose"]),
+        ("mark=favorite", vec!["Mint"]),
+        ("mark=dislike", vec!["Grape"]),
+        ("mark=none", vec!["Rose"]),
+        ("mark=bad", vec!["Mint", "Grape", "Rose"]),
+        ("mark=favorite&q=grape", vec![]),
+    ] {
+        for (cookie, base) in [(owner.as_str(), ""), ("", shared.as_str())] {
+            let page = app
+                .get(cookie, &format!("{base}/flavors?{query}"))
+                .await
+                .body;
+            for name in ["Mint", "Grape", "Rose"] {
+                let shown = page.contains(&format!("<div>{name}</div>"));
+                assert_eq!(shown, expected.contains(&name), "{base} {query} {name}");
+            }
+            assert_eq!(
+                page.contains("/mark\""),
+                base.is_empty() && !expected.is_empty()
+            );
+        }
+    }
+    // 並び替えても目印の絞り込みを保つ。
+    let page = app
+        .get(&owner, "/flavors?mark=dislike&sort=brand")
+        .await
+        .body;
+    assert!(
+        page.contains("mark=dislike&#38;sort=name") || page.contains("mark=dislike&amp;sort=name")
+    );
+
+    app.post(&owner, "/flavors/2/mark", "mark=").await;
+    let page = app.get(&owner, "/flavors/2").await.body;
+    assert!(page.contains("苦手に登録"));
+}
