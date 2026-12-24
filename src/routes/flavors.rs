@@ -8,7 +8,7 @@ use crate::state::AppState;
 use crate::taste_category;
 use askama::Template;
 use askama_web::WebTemplate;
-use axum::extract::{Path, Query, State};
+use axum::extract::{OriginalUri, Path, Query, State};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Form, Router};
@@ -22,6 +22,7 @@ pub fn router() -> Router<AppState> {
         .route("/flavors/{id}", get(show))
         .route("/flavors/{id}/remaining", post(update_remaining))
         .route("/flavors/{id}/rating", post(update_rating))
+        .route("/flavors/{id}/mark", post(update_mark))
         .route("/flavors/{id}/notes", post(update_notes))
         .route("/flavors/{id}/edit", get(edit_form).post(update_details))
         .route("/flavors/{id}/delete", post(delete))
@@ -36,6 +37,7 @@ struct FlavorListItem {
     remaining_percent: f64,
     brand_name: String,
     taste_names: Option<String>,
+    mark: String,
 }
 
 impl FlavorListItem {
@@ -68,6 +70,8 @@ pub struct FlavorSearchQuery {
     sort: String,
     #[serde(default)]
     dir: String,
+    #[serde(default)]
+    mark: String,
 }
 
 struct SortLink {
@@ -75,6 +79,21 @@ struct SortLink {
     href: String,
     active: bool,
 }
+
+struct MarkLink {
+    value: &'static str,
+    label: &'static str,
+    href: String,
+    active: bool,
+}
+
+/// 目印での絞り込み。先頭（絞り込みなし）が既定。
+const MARKS: [(&str, &str); 4] = [
+    ("", "すべて"),
+    ("favorite", "お気に入り"),
+    ("dislike", "苦手"),
+    ("none", "目印なし"),
+];
 
 /// 並び順の選択肢（キー、表示名、並べ替えに使う式）。先頭が既定。
 const SORTS: [(&str, &str, &str); 6] = [
@@ -125,6 +144,9 @@ struct FlavorsListTemplate {
     sort: &'static str,
     descending: bool,
     sort_links: Vec<SortLink>,
+    mark: &'static str,
+    mark_links: Vec<MarkLink>,
+    current_url: String,
     ledgers: Vec<LedgerOption>,
     ledger_switch_redirect: &'static str,
 }
@@ -132,12 +154,17 @@ struct FlavorsListTemplate {
 pub(super) async fn list(
     viewer: Viewer,
     State(state): State<AppState>,
+    OriginalUri(uri): OriginalUri,
     Query(query): Query<FlavorSearchQuery>,
 ) -> Result<Response, AppError> {
     let like = format!("%{}%", query.q.trim());
     let kind_filter = query.kind.trim().to_string();
     let q_trim = query.q.trim().to_string();
 
+    let (mark, _) = MARKS
+        .into_iter()
+        .find(|(value, _)| *value == query.mark)
+        .unwrap_or(MARKS[0]);
     let (sort, _, column) = SORTS
         .into_iter()
         .find(|(key, ..)| *key == query.sort)
@@ -147,7 +174,7 @@ pub(super) async fn list(
 
     // 埋め込むのは`SORTS`と`dir`の固定文字列だけ。値がないもの（系統なし）は、昇順でも降順でも最後に並べる。
     let sql = format!(
-        "SELECT f.id, f.name, f.box_image_path, f.flavor_kind, f.remaining_percent, b.name AS brand_name,
+        "SELECT f.id, f.name, f.box_image_path, f.flavor_kind, f.remaining_percent, f.mark, b.name AS brand_name,
                 (SELECT GROUP_CONCAT(name, '・') FROM (
                    SELECT tc.name FROM flavor_taste_categories ftc
                    JOIN taste_categories tc ON tc.id = ftc.taste_category_id
@@ -160,6 +187,7 @@ pub(super) async fn list(
            AND (? IS NULL OR f.brand_id = ?)
            AND (? IS NULL OR EXISTS (
                  SELECT 1 FROM flavor_taste_categories ftc WHERE ftc.flavor_id = f.id AND ftc.taste_category_id = ?))
+           AND CASE ? WHEN '' THEN 1 WHEN 'none' THEN f.mark = '' ELSE f.mark = ? END
          ORDER BY {column} {dir} NULLS LAST, f.name COLLATE NOCASE, f.id"
     );
     let flavors = sqlx::query_as::<_, FlavorListItem>(AssertSqlSafe(sql))
@@ -177,6 +205,8 @@ pub(super) async fn list(
         .bind(query.brand_id)
         .bind(query.taste_category_id)
         .bind(query.taste_category_id)
+        .bind(mark)
+        .bind(mark)
         .fetch_all(&state.db)
         .await?;
 
@@ -221,6 +251,18 @@ pub(super) async fn list(
         id_text(query.taste_category_id),
         id_text(query.brand_id),
     );
+    let mark_links = MARKS
+        .into_iter()
+        .map(|(value, label)| MarkLink {
+            value,
+            label,
+            href: format!(
+                "{base_url}&sort={sort}&dir={}&mark={value}",
+                dir.to_lowercase()
+            ),
+            active: value == mark,
+        })
+        .collect();
     let sort_links = SORTS
         .into_iter()
         .map(|(key, label, _)| {
@@ -234,13 +276,16 @@ pub(super) async fn list(
             let dir = if desc { "desc" } else { "asc" };
             SortLink {
                 label,
-                href: format!("{base_url}&sort={key}&dir={dir}"),
+                href: format!("{base_url}&mark={mark}&sort={key}&dir={dir}"),
                 active,
             }
         })
         .collect();
 
     Ok(FlavorsListTemplate {
+        mark,
+        mark_links,
+        current_url: uri.to_string(),
         sort,
         descending,
         sort_links,
@@ -590,6 +635,7 @@ struct FlavorDetailRow {
     notes: Option<String>,
     reading: Option<String>,
     capacity_grams: Option<f64>,
+    mark: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -614,6 +660,7 @@ struct MixUsage {
 struct FlavorShowTemplate {
     viewer: Viewer,
     id: i64,
+    mark: String,
     name: String,
     brand_id: i64,
     brand_name: String,
@@ -650,7 +697,7 @@ pub(super) async fn show(
         return Ok(back_to(&viewer, "/flavors"));
     }
     let flavor = sqlx::query_as::<_, FlavorDetailRow>(
-        "SELECT id, brand_id, name, box_image_path, flavor_kind, remaining_percent, notes, reading, capacity_grams
+        "SELECT id, brand_id, name, box_image_path, flavor_kind, remaining_percent, notes, reading, capacity_grams, mark
          FROM flavors WHERE id = ?",
     )
     .bind(id)
@@ -727,6 +774,7 @@ pub(super) async fn show(
     Ok(FlavorShowTemplate {
         viewer,
         id: flavor.id,
+        mark: flavor.mark,
         name: flavor.name,
         brand_id: flavor.brand_id,
         brand_name,
@@ -778,6 +826,37 @@ async fn update_remaining(
     .execute(&state.db)
     .await?;
     Ok(Redirect::to(&format!("/flavors/{id}?tab=info")).into_response())
+}
+
+#[derive(Deserialize)]
+struct MarkForm {
+    #[serde(default)]
+    mark: String,
+    #[serde(default)]
+    redirect_to: String,
+}
+
+/// お気に入りと苦手は、どちらか一方だけ付く。空なら外す。
+async fn update_mark(
+    mut viewer: Viewer,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Form(form): Form<MarkForm>,
+) -> Result<Response, AppError> {
+    let valid = ["", "favorite", "dislike"].contains(&form.mark.as_str());
+    if !valid || !viewer.enter_item(&state, FIND_LEDGER, id).await? {
+        return Ok(back_to(&viewer, "/flavors"));
+    }
+    sqlx::query("UPDATE flavors SET mark = ? WHERE id = ?")
+        .bind(&form.mark)
+        .bind(id)
+        .execute(&state.db)
+        .await?;
+    // 押した画面（絞り込み中の一覧など）に戻す。
+    let target = Some(form.redirect_to)
+        .filter(|p| p == "/flavors" || p.starts_with("/flavors?"))
+        .unwrap_or_else(|| format!("/flavors/{id}"));
+    Ok(Redirect::to(&target).into_response())
 }
 
 #[derive(Deserialize)]

@@ -1758,3 +1758,38 @@ button.favorite-button.active:hover {
   gap: 0.4rem;
   padding: 0.25rem 0;
 }
+
+/* --- フレーバーの目印（お気に入り・苦手） --- */
+.flavor-marks {
+  display: inline-flex;
+  gap: 0.35rem;
+}
+.mix-card .flavor-marks {
+  position: absolute;
+  top: 0.4rem;
+  right: 0.4rem;
+}
+.favorite-button svg,
+.mark-bar svg {
+  width: 1.15rem;
+  height: 1.15rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+button.dislike-button:hover {
+  border-color: #64748b;
+  color: #64748b;
+}
+.dislike-button.active,
+button.dislike-button.active:hover {
+  border-color: #475569;
+  background: #475569;
+  color: #fff;
+}
+.mark-bar {
+  width: fit-content;
+  margin-bottom: 1rem;
+}

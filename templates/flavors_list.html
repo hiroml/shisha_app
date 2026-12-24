@@ -16,6 +16,7 @@
     {% if viewer.is_shared() %}
     <input type="hidden" name="ledger_id" value="{{ viewer.ledger.id }}">
     {% endif %}
+    <input type="hidden" name="mark" value="{{ mark }}">
     <input type="hidden" name="sort" value="{{ sort }}">
     <input type="hidden" name="dir" value="{% if descending %}desc{% else %}asc{% endif %}">
     <label>
@@ -51,6 +52,11 @@
     </label>
     <button class="button" type="submit">検索</button>
   </form>
+  <nav class="sort-bar mark-bar" aria-label="目印で絞り込む">
+    {% for link in mark_links %}
+    <a class="sort-option {% if link.active %}active{% endif %}" href="{{ link.href }}" {% if link.active %}aria-current="true"{% endif %}>{% if link.value == "favorite" %}★ {% else if link.value == "dislike" %}{% include "_dislike_icon.html" %}{% endif %}{{ link.label }}</a>
+    {% endfor %}
+  </nav>
   <div class="list-toolbar">
     <p class="result-count" role="status">該当するフレーバー: {{ flavors.len() }}件</p>
     <nav class="sort-bar" aria-label="並び替え">
@@ -62,6 +68,7 @@
   </div>
   <div class="card-grid">
     {% for flavor in flavors %}
+    <div class="mix-card">
     <a class="card" href="{{ viewer.base() }}/flavors/{{ flavor.id }}">
       {% if let Some(path) = flavor.box_image_path %}
       <img class="card-image" src="{{ viewer.base() }}/uploads/{{ path }}" alt="{{ flavor.name }}">
@@ -78,6 +85,9 @@
         <div class="card-meta">{{ flavor.remaining_percent_rounded() }}%</div>
       </div>
     </a>
+    {% let mark_id = flavor.id %}{% let mark_value = flavor.mark.as_str() %}{% let mark_redirect = current_url.as_str() %}
+    {% include "_flavor_marks.html" %}
+    </div>
     {% endfor %}
     {% if flavors.is_empty() %}
     <p>該当するフレーバーがありません。</p>

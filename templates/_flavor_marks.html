@@ -1,0 +1,11 @@
+{% if viewer.can_edit() %}
+<form method="post" action="/flavors/{{ mark_id }}/mark" class="flavor-marks" data-keep-scroll>
+  <input type="hidden" name="redirect_to" value="{{ mark_redirect }}">
+  <button type="submit" name="mark" value="{% if mark_value != "favorite" %}favorite{% endif %}" class="favorite-button {% if mark_value == "favorite" %}active{% endif %}" aria-pressed="{{ mark_value == "favorite" }}" aria-label="お気に入り" title="{% if mark_value == "favorite" %}お気に入りから外す{% else %}お気に入りに登録{% endif %}">{% if mark_value == "favorite" %}★{% else %}☆{% endif %}</button>
+  <button type="submit" name="mark" value="{% if mark_value != "dislike" %}dislike{% endif %}" class="favorite-button dislike-button {% if mark_value == "dislike" %}active{% endif %}" aria-pressed="{{ mark_value == "dislike" }}" aria-label="苦手" title="{% if mark_value == "dislike" %}苦手から外す{% else %}苦手に登録{% endif %}">{% include "_dislike_icon.html" %}</button>
+</form>
+{% else if mark_value == "favorite" %}
+<div class="flavor-marks"><span class="favorite-button active" role="img" aria-label="お気に入り">★</span></div>
+{% else if mark_value == "dislike" %}
+<div class="flavor-marks"><span class="favorite-button dislike-button active" role="img" aria-label="苦手">{% include "_dislike_icon.html" %}</span></div>
+{% endif %}
