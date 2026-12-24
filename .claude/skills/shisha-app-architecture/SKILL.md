@@ -57,6 +57,7 @@ description: Shisha Cellar（自宅シーシャフレーバー管理アプリ）
 - ログイン状態は `CurrentUser`（`src/auth.rs`）というAxum extractorで取得する。ハンドラ引数に`current_user: CurrentUser`を追加するだけで未ログイン時に自動で`/login`へリダイレクトされる。
 - **ユーザー登録はオープン登録**（誰でも`/register`から作成可能、招待制ではない）。
 - ルート: `GET/POST /register`, `GET/POST /login`, `POST /logout`（`src/routes/auth.rs`）。
+- Googleログイン: `src/google.rs`と`src/routes/google.rs`。`users.google_sub`で識別し、環境変数（`GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`/`PUBLIC_URL`）が揃わなければ無効。Googleだけのユーザーは`password_hash`が空文字。詳細は`docs/google-login.md`。
 - ログイン試行の回数制限: `src/login_limit.rs`。接続元（`Fly-Client-IP`）＋ユーザー名で5回/15分、接続元の合計で20回/15分。メモリ上で数えるため再起動でリセットされ、複数台構成にするならDBへ移す必要がある。新規登録には制限がない。
 - CSRFはSameSite=LaxのCookieで防いでいる（トークンは未実装）。
 - `Option<CurrentUser>`は未ログインでも開けるページ用（`OptionalFromRequestParts`を実装済み）。

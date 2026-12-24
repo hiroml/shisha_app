@@ -40,11 +40,17 @@ struct MixListItem {
     avg_rating: Option<f64>,
 }
 
+#[derive(sqlx::FromRow)]
+struct Thumbnail {
+    name: String,
+    image_path: Option<String>,
+}
+
 struct MixCard {
     id: i64,
     name: String,
     avg_rating: Option<f64>,
-    thumbnails: Vec<Option<String>>,
+    thumbnails: Vec<Thumbnail>,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -152,17 +158,14 @@ async fn list(
 
     let mut mix_cards = Vec::with_capacity(mixes.len());
     for mix in mixes {
-        let thumbnails = sqlx::query_as::<_, (Option<String>,)>(
-            "SELECT f.box_image_path FROM mix_flavors mf JOIN flavors f ON f.id = mf.flavor_id
+        let thumbnails = sqlx::query_as::<_, Thumbnail>(
+            "SELECT f.name, f.box_image_path AS image_path FROM mix_flavors mf JOIN flavors f ON f.id = mf.flavor_id
              WHERE mf.mix_id = ? ORDER BY f.name LIMIT 4",
         )
         .bind(mix.id)
         .fetch_all(&state.db)
         .await
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(p,)| p)
-        .collect();
+        .unwrap_or_default();
 
         mix_cards.push(MixCard {
             id: mix.id,

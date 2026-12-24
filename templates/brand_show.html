@@ -14,6 +14,8 @@
   </div>
   {% if let Some(path) = brand.logo_image_path %}
   <img class="detail-image" src="/uploads/{{ path }}" alt="{{ brand.name }}のロゴ">
+  {% else %}
+  <div class="detail-image detail-image--placeholder">{{ brand.name }}</div>
   {% endif %}
   {% if let Some(reading) = brand.reading %}
   <p>よみがな: {{ reading }}</p>

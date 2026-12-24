@@ -12,6 +12,10 @@ pub async fn save_uploaded_image(
     upload_dir: &str,
     subdir: &str,
 ) -> Result<Option<UploadedImage>, String> {
+    // 画像を選ばずに送信すると、ブラウザは名前も中身も空のファイル(application/octet-stream)を送る。
+    if field.file_name().unwrap_or_default().is_empty() {
+        return Ok(None);
+    }
     let content_type = field.content_type().map(|s| s.to_string());
     let format = match content_type.as_deref() {
         Some("image/jpeg") => image::ImageFormat::Jpeg,

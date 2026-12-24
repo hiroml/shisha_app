@@ -14,6 +14,8 @@
   </div>
   {% if let Some(path) = box_image_path %}
   <img class="detail-image" src="/uploads/{{ path }}" alt="{{ name }}">
+  {% else %}
+  <div class="detail-image detail-image--placeholder">{{ name }}</div>
   {% endif %}
 
   <nav class="tabs" data-slide="#flavor-tab-track">

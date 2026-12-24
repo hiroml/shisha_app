@@ -2,6 +2,7 @@ mod access;
 mod auth;
 mod brand_templates;
 pub mod db;
+mod google;
 mod image_upload;
 mod ledger;
 mod login_limit;
@@ -34,7 +35,13 @@ async fn main() {
     let cookie_secure = std::env::var("COOKIE_SECURE")
         .map(|v| v == "true")
         .unwrap_or(false);
-    let app = build_app(pool, upload_dir, cookie_secure).await;
+    let app = build_app(
+        pool,
+        upload_dir,
+        cookie_secure,
+        google::GoogleConfig::from_env(),
+    )
+    .await;
 
     let addr: SocketAddr = std::env::var("BIND_ADDR")
         .unwrap_or_else(|_| "0.0.0.0:3000".to_string())
@@ -46,11 +53,17 @@ async fn main() {
     axum::serve(listener, app).await.unwrap();
 }
 
-async fn build_app(pool: sqlx::SqlitePool, upload_dir: String, cookie_secure: bool) -> Router {
+async fn build_app(
+    pool: sqlx::SqlitePool,
+    upload_dir: String,
+    cookie_secure: bool,
+    google: Option<google::GoogleConfig>,
+) -> Router {
     let state = state::AppState {
         db: pool.clone(),
         upload_dir: upload_dir.clone(),
         login_limiter: Default::default(),
+        google,
     };
 
     let session_store = SqliteStore::new(pool);
@@ -70,6 +83,7 @@ async fn build_app(pool: sqlx::SqlitePool, upload_dir: String, cookie_secure: bo
         .merge(routes::health::router())
         .merge(routes::home::router())
         .merge(routes::auth::router())
+        .merge(routes::google::router())
         .merge(routes::brands::router())
         .merge(routes::flavors::router())
         .merge(routes::mixes::router())

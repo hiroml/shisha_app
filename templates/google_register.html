@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Googleで新規登録{% endblock %}
+{% block content %}
+<section class="auth-form">
+  <h2>Googleで新規登録</h2>
+  {% if let Some(message) = error %}
+  <p class="error" role="alert">{{ message }}</p>
+  {% endif %}
+  <p>このGoogleアカウントは、まだどのアカウントとも連携されていません。</p>
+  <form method="post" action="/auth/google/register">
+    <label>
+      表示名
+      <input type="text" name="display_name" value="{{ display_name }}" required>
+    </label>
+    <button type="submit">新しいアカウントを作成</button>
+  </form>
+  <p class="card-meta">すでにアカウントをお持ちの方は、作成せずに<a href="/login">ユーザー名とパスワードでログイン</a>し、「プロフィールを編集」からGoogleと連携してください。</p>
+</section>
+{% endblock %}

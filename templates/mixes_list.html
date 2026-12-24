@@ -47,10 +47,10 @@
     <a class="card" href="/mixes/{{ mix.id }}">
       <div class="mix-thumbs">
         {% for thumb in mix.thumbnails %}
-        {% if let Some(path) = thumb %}
+        {% if let Some(path) = thumb.image_path %}
         <img class="mix-thumb" src="/uploads/{{ path }}" alt="">
         {% else %}
-        <div class="mix-thumb mix-thumb--placeholder"></div>
+        <div class="mix-thumb mix-thumb--placeholder">{{ thumb.name }}</div>
         {% endif %}
         {% endfor %}
       </div>

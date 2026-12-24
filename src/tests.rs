@@ -20,6 +20,10 @@ struct Page {
 
 impl App {
     async fn new() -> Self {
+        Self::with_google(None).await
+    }
+
+    async fn with_google(google: Option<crate::google::GoogleConfig>) -> Self {
         // 接続ごとに別のメモリDBにならないよう、1接続に固定する。
         let db = SqlitePoolOptions::new()
             .max_connections(1)
@@ -30,8 +34,13 @@ impl App {
             .unwrap();
         sqlx::migrate!("./migrations").run(&db).await.unwrap();
         let uploads = std::env::temp_dir().join("shisha-cellar-tests");
-        let router =
-            crate::build_app(db.clone(), uploads.to_string_lossy().into_owned(), false).await;
+        let router = crate::build_app(
+            db.clone(),
+            uploads.to_string_lossy().into_owned(),
+            false,
+            google,
+        )
+        .await;
         Self { router, db }
     }
 
@@ -446,5 +455,184 @@ async fn flavor_capacity_can_be_set_on_registration() {
         assert_eq!(page.status, StatusCode::OK, "{bad}");
         assert!(page.body.contains("内容量は0より大きい数字"), "{bad}");
         assert!(page.body.contains("value=\"Lemon\""), "{bad}");
+    }
+}
+
+/// 認可コードをそのままユーザーIDとして返す、Googleの代わりのサーバー。
+async fn fake_google() -> crate::google::GoogleConfig {
+    use axum::routing::{get, post};
+    use axum::{http::HeaderMap, Form, Json};
+    use std::collections::HashMap;
+    let router = Router::new()
+        .route(
+            "/token",
+            post(|Form(form): Form<HashMap<String, String>>| async move {
+                assert_eq!(form["client_secret"], "secret");
+                assert_eq!(
+                    form["redirect_uri"],
+                    "https://app.test/auth/google/callback"
+                );
+                assert_eq!(form["code_verifier"].len(), 64);
+                Json(HashMap::from([("access_token", form["code"].clone())]))
+            }),
+        )
+        .route(
+            "/userinfo",
+            get(|headers: HeaderMap| async move {
+                let token = headers["authorization"].to_str().unwrap().to_string();
+                let sub = token.trim_start_matches("Bearer ").to_string();
+                Json(HashMap::from([("sub", sub), ("name", "Taro".to_string())]))
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    crate::google::GoogleConfig {
+        client_id: "id".to_string(),
+        client_secret: "secret".to_string(),
+        public_url: "https://app.test".to_string(),
+        token_url: format!("{base}/token"),
+        userinfo_url: format!("{base}/userinfo"),
+    }
+}
+
+/// Googleの画面から戻ってくるURLを作る。`start`は/auth/googleか連携ボタンの応答。
+fn google_callback(start: &Page, sub: &str) -> String {
+    assert!(start
+        .location
+        .starts_with("https://accounts.google.com/o/oauth2/v2/auth?"));
+    let state = start.location.split("&state=").nth(1).unwrap();
+    let state = state.split('&').next().unwrap();
+    format!("/auth/google/callback?code={sub}&state={state}")
+}
+
+#[tokio::test]
+async fn google_login_is_hidden_until_configured() {
+    let app = App::new().await;
+    assert!(!app.get("", "/login").await.body.contains("/auth/google"));
+    assert_eq!(app.get("", "/auth/google").await.location, "/login");
+    let callback = app.get("", "/auth/google/callback?code=a&state=b").await;
+    assert_eq!(callback.location, "/login");
+    let owner = app.register("owner").await;
+    let page = app.get(&owner, "/profile/edit").await.body;
+    assert!(!page.contains("/profile/google"));
+}
+
+#[tokio::test]
+async fn new_google_user_registers_once_and_logs_in_again() {
+    let app = App::with_google(Some(fake_google().await)).await;
+    assert!(app.get("", "/login").await.body.contains("/auth/google"));
+
+    let start = app.get("", "/auth/google").await;
+    let cookie = start.cookie.clone().unwrap();
+    // stateが違うものと、別のブラウザで開いたものは受け付けない。
+    let url = google_callback(&start, "g1");
+    assert_eq!(app.get("", &url).await.status, StatusCode::OK);
+    let start = app.get(&cookie, "/auth/google").await;
+    let forged = "/auth/google/callback?code=g1&state=forged";
+    assert_eq!(app.get(&cookie, forged).await.status, StatusCode::OK);
+    // 失敗した時点で使い切りになる。
+    let url = google_callback(&start, "g1");
+    assert_eq!(app.get(&cookie, &url).await.status, StatusCode::OK);
+
+    let start = app.get(&cookie, "/auth/google").await;
+    let page = app.get(&cookie, &google_callback(&start, "g1")).await;
+    assert_eq!(page.location, "/auth/google/register");
+    let form = app.get(&cookie, &page.location).await.body;
+    assert!(form.contains("value=\"Taro\""));
+    let page = app
+        .post(&cookie, "/auth/google/register", "display_name=Taro")
+        .await;
+    assert_eq!(page.location, "/");
+    let user = page.cookie.unwrap();
+    assert_ne!(user, cookie, "セッションIDは作り直す");
+    assert_eq!(app.get(&user, "/").await.status, StatusCode::OK);
+
+    // パスワードがないので解除できず、空のパスワードでも入れない。
+    app.post(&user, "/profile/google/unlink", "").await;
+    let (username, sub): (String, Option<String>) =
+        sqlx::query_as("SELECT username, google_sub FROM users")
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+    assert_eq!(sub.as_deref(), Some("g1"));
+    let form = format!("username={username}&password=");
+    assert_eq!(app.post("", "/login", &form).await.status, StatusCode::OK);
+
+    let start = app.get("", "/auth/google").await;
+    let cookie = start.cookie.clone().unwrap();
+    let page = app.get(&cookie, &google_callback(&start, "g1")).await;
+    assert_eq!(page.location, "/");
+    let (count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM users")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(count, 1);
+}
+
+#[tokio::test]
+async fn existing_user_can_link_and_unlink_google() {
+    let app = App::with_google(Some(fake_google().await)).await;
+    let owner = app.register("owner").await;
+    let other = app.register("other").await;
+
+    let start = app.post(&owner, "/profile/google/link", "").await;
+    let page = app.get(&owner, &google_callback(&start, "g1")).await;
+    assert_eq!(page.location, "/profile/edit");
+    let page = app.get(&owner, "/profile/edit").await.body;
+    assert!(page.contains("連携を解除する"));
+
+    // 同じGoogleアカウントを別のユーザーには連携できない。
+    let start = app.post(&other, "/profile/google/link", "").await;
+    let page = app.get(&other, &google_callback(&start, "g1")).await;
+    assert_eq!(page.location, "/profile/edit?google=in_use");
+    let page = app.get(&other, &page.location).await.body;
+    assert!(page.contains("連携済みです") && page.contains("Googleと連携する"));
+
+    let start = app.get("", "/auth/google").await;
+    let cookie = start.cookie.clone().unwrap();
+    let page = app.get(&cookie, &google_callback(&start, "g1")).await;
+    assert_eq!(page.location, "/");
+    let profile = app.get(&page.cookie.unwrap(), "/users/1").await;
+    assert_eq!(profile.status, StatusCode::OK);
+
+    app.post(&owner, "/profile/google/unlink", "").await;
+    let page = app.get(&owner, "/profile/edit").await.body;
+    assert!(page.contains("Googleと連携する"));
+}
+
+#[tokio::test]
+async fn image_is_optional_and_the_name_is_shown_instead() {
+    let app = App::new().await;
+    let owner = app.register("owner").await;
+    // 画像を選ばずに送信したときに、ブラウザが実際に送る形。
+    let post = |uri: &'static str, fields: &'static str, file: &'static str| {
+        let body = format!(
+            "{fields}--X\r\nContent-Disposition: form-data; name=\"{file}\"; filename=\"\"\r\nContent-Type: application/octet-stream\r\n\r\n\r\n--X--\r\n"
+        );
+        let request = Request::post(uri)
+            .header(header::COOKIE, &owner)
+            .header(header::CONTENT_TYPE, "multipart/form-data; boundary=X")
+            .body(Body::from(body))
+            .unwrap();
+        app.send(request)
+    };
+    let brand = "--X\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\nNoLogo\r\n";
+    let page = post("/brands", brand, "logo").await;
+    assert_eq!(page.location, "/brands/1", "{}", page.body);
+    let flavor = "--X\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\nMint\r\n--X\r\nContent-Disposition: form-data; name=\"brand_id\"\r\n\r\n1\r\n--X\r\nContent-Disposition: form-data; name=\"flavor_kind\"\r\n\r\ndark\r\n";
+    let page = post("/flavors", flavor, "box_image").await;
+    assert_eq!(page.location, "/flavors/1", "{}", page.body);
+
+    let mix = [("name", "Night"), ("flavor_ids", "1")];
+    app.post_multipart(&owner, "/mixes", &mix).await;
+    for (uri, expected) in [
+        ("/brands/1", "detail-image--placeholder\">NoLogo<"),
+        ("/flavors", "card-image--placeholder\">Mint<"),
+        ("/flavors/1", "detail-image--placeholder\">Mint<"),
+        ("/mixes", "mix-thumb--placeholder\">Mint<"),
+    ] {
+        let body = app.get(&owner, uri).await.body;
+        assert!(body.contains(expected), "{uri}");
     }
 }

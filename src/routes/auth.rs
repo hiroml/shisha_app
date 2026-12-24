@@ -23,16 +23,21 @@ pub fn router() -> Router<AppState> {
 #[template(path = "register.html")]
 struct RegisterTemplate {
     error: Option<String>,
+    google_enabled: bool,
 }
 
 #[derive(Template, WebTemplate)]
 #[template(path = "login.html")]
-struct LoginTemplate {
-    error: Option<String>,
+pub(super) struct LoginTemplate {
+    pub(super) error: Option<String>,
+    pub(super) google_enabled: bool,
 }
 
-async fn register_form() -> impl IntoResponse {
-    RegisterTemplate { error: None }
+async fn register_form(State(state): State<AppState>) -> impl IntoResponse {
+    RegisterTemplate {
+        error: None,
+        google_enabled: state.google.is_some(),
+    }
 }
 
 #[derive(Deserialize)]
@@ -54,18 +59,21 @@ async fn register_submit(
     if username.is_empty() || display_name.is_empty() {
         return RegisterTemplate {
             error: Some("ユーザー名と表示名は必須です。".to_string()),
+            google_enabled: state.google.is_some(),
         }
         .into_response();
     }
     if form.password.len() < 8 {
         return RegisterTemplate {
             error: Some("パスワードは8文字以上にしてください。".to_string()),
+            google_enabled: state.google.is_some(),
         }
         .into_response();
     }
     if form.password != form.password_confirm {
         return RegisterTemplate {
             error: Some("パスワードが一致しません。".to_string()),
+            google_enabled: state.google.is_some(),
         }
         .into_response();
     }
@@ -75,6 +83,7 @@ async fn register_submit(
         Err(_) => {
             return RegisterTemplate {
                 error: Some("内部エラーが発生しました。".to_string()),
+                google_enabled: state.google.is_some(),
             }
             .into_response();
         }
@@ -93,6 +102,7 @@ async fn register_submit(
         Err(_) => {
             return RegisterTemplate {
                 error: Some("そのユーザー名は既に使われています。".to_string()),
+                google_enabled: state.google.is_some(),
             }
             .into_response();
         }
@@ -101,9 +111,10 @@ async fn register_submit(
     let _ = crate::db::bootstrap_admin(&state.db).await;
     crate::ledger::ensure_default_ledger(&state, user_id).await;
 
-    if session.insert(SESSION_USER_ID_KEY, user_id).await.is_err() {
+    if !start_session(&session, user_id).await {
         return RegisterTemplate {
             error: Some("内部エラーが発生しました。".to_string()),
+            google_enabled: state.google.is_some(),
         }
         .into_response();
     }
@@ -111,8 +122,16 @@ async fn register_submit(
     Redirect::to("/").into_response()
 }
 
-async fn login_form() -> impl IntoResponse {
-    LoginTemplate { error: None }
+/// ログイン状態にする。セッション固定攻撃を防ぐため、必ずIDを作り直す。
+pub(super) async fn start_session(session: &Session, user_id: i64) -> bool {
+    session.cycle_id().await.is_ok() && session.insert(SESSION_USER_ID_KEY, user_id).await.is_ok()
+}
+
+async fn login_form(State(state): State<AppState>) -> impl IntoResponse {
+    LoginTemplate {
+        error: None,
+        google_enabled: state.google.is_some(),
+    }
 }
 
 #[derive(Deserialize)]
@@ -137,6 +156,7 @@ async fn login_submit(
             error: Some(format!(
                 "ログインの失敗が続いたため、一時的に停止しています。{WINDOW_MINUTES}分ほど待ってからもう一度お試しください。"
             )),
+            google_enabled: state.google.is_some(),
         };
         return (StatusCode::TOO_MANY_REQUESTS, template).into_response();
     };
@@ -153,6 +173,7 @@ async fn login_submit(
     let Some((user_id, password_hash)) = row else {
         return LoginTemplate {
             error: Some("ユーザー名またはパスワードが違います。".to_string()),
+            google_enabled: state.google.is_some(),
         }
         .into_response();
     };
@@ -160,17 +181,17 @@ async fn login_submit(
     if !verify_password(&form.password, &password_hash) {
         return LoginTemplate {
             error: Some("ユーザー名またはパスワードが違います。".to_string()),
+            google_enabled: state.google.is_some(),
         }
         .into_response();
     }
 
     state.login_limiter.succeed(attempt);
 
-    if session.cycle_id().await.is_err()
-        || session.insert(SESSION_USER_ID_KEY, user_id).await.is_err()
-    {
+    if !start_session(&session, user_id).await {
         return LoginTemplate {
             error: Some("内部エラーが発生しました。".to_string()),
+            google_enabled: state.google.is_some(),
         }
         .into_response();
     }
