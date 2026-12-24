@@ -8,7 +8,7 @@
 2. コミットしてデプロイすると、ブランド一覧に表示され、以後の登録時にも使われる。
 3. ロゴのない登録済みブランドには、名前かよみがなが一致すれば起動時に自動で補われる（自分でロゴを削除したブランドは除く）。すでに別の画像があるブランドは変わらない。
 
-**登録済み**の30件は正方形（600×600px）に整えてある（debajは元画像が約100px、Al Fakhamahは200pxと小さく粗い）。新しく追加する画像も、背景つきの正方形にすると一覧できれいに揃う。
+**登録済み**の31件は正方形（600×600px）に整えてある（debajは元画像が約100px、Al Fakhamahは200pxと小さく粗い）。新しく追加する画像も、背景つきの正方形にすると一覧できれいに揃う。
 
 「未確認」はサイトを開いて確かめていないURL、「販売店」「紹介サイト」は公式サイトが見つからなかったもの。空欄は候補も見つかっていない。
 
@@ -27,6 +27,7 @@
 | Social Smoke | `social-smoke.png` | **登録済み** https://socialsmoke.com/ |
 | Azure | `azure.png` | **登録済み** https://www.azuretobacco.com/ |
 | Bang Bang | `bang-bang.png` | **登録済み** https://htreviews.org/tobaccos/bang-bang （紹介サイト。公式サイトは見つからなかった） |
+| Jibiar | `jibiar.png` | **登録済み** https://www.jibiartobacco.com/ |
 | dozaj | `dozaj.png` | **登録済み** https://smokedex.info/en/shisha/brand/dozaj/dozaj-classics/apricot （販売店） |
 | debaj | `debaj.png` | **登録済み** https://debajtobacco.com/ |
 | oduman | `oduman.png` | **登録済み** https://www.el-badia.com/en/125-oduman （販売店） |
@@ -47,6 +48,7 @@
 
 ## 概要の主な出典
 
+- Jibiar: https://www.jibiartobacco.com/ , https://smokedex.info/en/shisha/brand/jibiar , https://htreviews.org/tobaccos/jibiar
 - Bang Bang: https://htreviews.org/tobaccos/bang-bang , https://smokedex.info/en/shisha/brand/bang-bang （葉の種類は記載がなく、強さが中〜軽めのためブロンドとした）
 - Azure: https://www.azuretobacco.com/ , https://help.hookah-shisha.com/portal/en/kb/articles/what-is-the-difference-between-azure-gold-and-azure-black
 - tombacco Black Line: https://tombacco.co.id/blackline-new/

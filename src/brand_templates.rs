@@ -87,7 +87,7 @@ pub async fn fill_missing_logos(db: &sqlx::SqlitePool, upload_dir: &str) {
     }
 }
 
-pub const BRAND_TEMPLATES: [BrandTemplate; 30] = [
+pub const BRAND_TEMPLATES: [BrandTemplate; 31] = [
     BrandTemplate {
         slug: "korodo",
         name: "korodo",
@@ -183,6 +183,14 @@ pub const BRAND_TEMPLATES: [BrandTemplate; 30] = [
         region: "ヨルダン",
         kind: FlavorKind::Blonde,
         description: "ヨルダンのブランドで、強さは中くらいから軽め。ブルーベリーとミントのBlue Blinkや、いちごとラズベリーのBerry Shakeのほか、カクテル、コーヒー、お菓子を思わせる味まで、フレーバーの種類が幅広い。海外のレビューサイトでは製造終了と案内されているため、手に入るのは在庫品が中心とみられる。購入するときは状態や製造時期も確認してください。",
+    },
+    BrandTemplate {
+        slug: "jibiar",
+        name: "Jibiar",
+        reading: "ジビアル",
+        region: "トルコ",
+        kind: FlavorKind::Blonde,
+        description: "トルコのアンタルヤで作られているブランドで、ロゴではJiBiARと表記される。軽めのバージニア葉がベースで、葉のクセより香りが前に出る。メロンとバニラに清涼感を合わせたDejavuや、多くの果物を重ねたMaster Mixなど、1つで完成したミックス系の味が多い。香辛料の効いたPan Raasやダブルアップルのような伝統的な味も揃う。",
     },
     BrandTemplate {
         slug: "social-smoke",
