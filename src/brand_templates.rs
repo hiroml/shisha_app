@@ -43,6 +43,50 @@ pub fn find(slug: &str) -> Option<&'static BrandTemplate> {
     BRAND_TEMPLATES.iter().find(|t| t.slug == slug)
 }
 
+/// 大文字小文字・空白・記号の違いを無視して比べるための形にする。
+fn normalize(name: &str) -> String {
+    name.chars()
+        .filter(|c| c.is_alphanumeric() || *c == 'ー')
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// ブランド名（またはよみがな）が一致する有名ブランドを探す。以前の誤った綴りでも見つける。
+fn find_by_name(name: &str) -> Option<&'static BrandTemplate> {
+    let name = match normalize(name).as_str() {
+        "alfakhama" => "alfakhamah".to_string(),
+        "maraki" => "malaki".to_string(),
+        other => other.to_string(),
+    };
+    BRAND_TEMPLATES
+        .iter()
+        .find(|t| normalize(t.name) == name || normalize(t.reading) == name)
+}
+
+/// ロゴのない登録済みブランドに、同梱ロゴを補う。ロゴは登録時にコピーするため、
+/// 登録より後に追加したロゴはこれを通さないと表示されない。
+pub async fn fill_missing_logos(db: &sqlx::SqlitePool, upload_dir: &str) {
+    let brands = sqlx::query_as::<_, (i64, String)>(
+        "SELECT id, name FROM brands WHERE logo_image_path IS NULL AND logo_removed = 0",
+    )
+    .fetch_all(db)
+    .await
+    .unwrap_or_default();
+    for (id, name) in brands {
+        let Some(path) = find_by_name(&name).and_then(|t| t.copy_logo(upload_dir)) else {
+            continue;
+        };
+        if let Err(e) = sqlx::query("UPDATE brands SET logo_image_path = ? WHERE id = ?")
+            .bind(path)
+            .bind(id)
+            .execute(db)
+            .await
+        {
+            tracing::warn!("failed to fill brand logo: {e}");
+        }
+    }
+}
+
 pub const BRAND_TEMPLATES: [BrandTemplate; 30] = [
     BrandTemplate {
         slug: "korodo",

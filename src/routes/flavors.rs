@@ -414,7 +414,10 @@ async fn resolve_brand_id(
                 .execute(&state.db)
                 .await;
         return match result {
-            Ok(res) => Ok((res.last_insert_rowid(), active_ledger_id)),
+            Ok(res) => {
+                crate::brand_templates::fill_missing_logos(&state.db, &state.upload_dir).await;
+                Ok((res.last_insert_rowid(), active_ledger_id))
+            }
             Err(_) => {
                 let existing = sqlx::query_as::<_, (i64,)>(
                     "SELECT id FROM brands WHERE ledger_id = ? AND name = ?",

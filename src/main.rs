@@ -17,6 +17,7 @@ use axum::extract::DefaultBodyLimit;
 use axum::Router;
 use std::net::SocketAddr;
 use tower_http::services::ServeDir;
+use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::trace::TraceLayer;
 use tower_sessions::cookie::SameSite;
 use tower_sessions::{Expiry, SessionManagerLayer};
@@ -59,6 +60,8 @@ async fn build_app(
     cookie_secure: bool,
     google: Option<google::GoogleConfig>,
 ) -> Router {
+    brand_templates::fill_missing_logos(&pool, &upload_dir).await;
+
     let state = state::AppState {
         db: pool.clone(),
         upload_dir: upload_dir.clone(),
@@ -79,6 +82,14 @@ async fn build_app(
         .with_same_site(SameSite::Lax)
         .with_expiry(Expiry::OnInactivity(time::Duration::days(30)));
 
+    // 更新後に古いJSやCSSが使われ続けないよう、使う前に必ず更新を確認させる。
+    let static_files = Router::new()
+        .fallback_service(ServeDir::new("static"))
+        .layer(SetResponseHeaderLayer::overriding(
+            axum::http::header::CACHE_CONTROL,
+            axum::http::HeaderValue::from_static("no-cache"),
+        ));
+
     Router::new()
         .merge(routes::health::router())
         .merge(routes::home::router())
@@ -92,7 +103,7 @@ async fn build_app(
         .merge(routes::inventory::router())
         .merge(routes::ledgers::router())
         .merge(routes::taste_categories::router())
-        .nest_service("/static", ServeDir::new("static"))
+        .nest("/static", static_files)
         .nest_service("/uploads", ServeDir::new(upload_dir))
         // 画像は5MBまで許可する（axumの既定は2MB）。フォームの他項目の分だけ余裕を持たせる。
         .layer(DefaultBodyLimit::max(6 * 1024 * 1024))

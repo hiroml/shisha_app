@@ -391,7 +391,10 @@ async fn create(
     .await;
 
     match result {
-        Ok(res) => Redirect::to(&format!("/brands/{}", res.last_insert_rowid())).into_response(),
+        Ok(res) => {
+            brand_templates::fill_missing_logos(&state.db, &state.upload_dir).await;
+            Redirect::to(&format!("/brands/{}", res.last_insert_rowid())).into_response()
+        }
         Err(_) => make_error_template(
             "そのブランド名は既に登録されています。".to_string(),
             name,
@@ -576,9 +579,10 @@ async fn update(
 
     if new_logo_path.is_some() || remove_logo {
         let _ = sqlx::query(
-            "UPDATE brands SET logo_image_path = ?, updated_at = datetime('now') WHERE id = ?",
+            "UPDATE brands SET logo_image_path = ?, logo_removed = ?, updated_at = datetime('now') WHERE id = ?",
         )
         .bind(&new_logo_path)
+        .bind(new_logo_path.is_none())
         .bind(id)
         .execute(&state.db)
         .await;

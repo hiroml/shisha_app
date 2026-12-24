@@ -9,6 +9,7 @@ use tower::ServiceExt;
 struct App {
     router: Router,
     db: SqlitePool,
+    upload_dir: String,
 }
 
 struct Page {
@@ -33,15 +34,16 @@ impl App {
             .await
             .unwrap();
         sqlx::migrate!("./migrations").run(&db).await.unwrap();
-        let uploads = std::env::temp_dir().join("shisha-cellar-tests");
-        let router = crate::build_app(
-            db.clone(),
-            uploads.to_string_lossy().into_owned(),
-            false,
-            google,
-        )
-        .await;
-        Self { router, db }
+        let upload_dir = std::env::temp_dir()
+            .join("shisha-cellar-tests")
+            .to_string_lossy()
+            .into_owned();
+        let router = crate::build_app(db.clone(), upload_dir.clone(), false, google).await;
+        Self {
+            router,
+            db,
+            upload_dir,
+        }
     }
 
     async fn send(&self, request: Request<Body>) -> Page {
@@ -639,4 +641,33 @@ async fn image_is_optional_and_the_name_is_shown_instead() {
         let body = app.get(&owner, uri).await.body;
         assert!(body.contains(expected), "{uri}");
     }
+}
+
+#[tokio::test]
+async fn logos_added_later_are_filled_unless_removed() {
+    let app = App::new().await;
+    let owner = app.register("owner").await;
+    // 同梱ロゴを追加する前に登録したブランドを再現する。
+    sqlx::query(
+        "INSERT INTO brands (owner_user_id, ledger_id, name) VALUES (1, 1, 'azure'), (1, 1, 'Alfakhama'), (1, 1, 'Unknown')",
+    )
+    .execute(&app.db)
+    .await
+    .unwrap();
+    crate::brand_templates::fill_missing_logos(&app.db, &app.upload_dir).await;
+    let logos = || async {
+        sqlx::query_as::<_, (Option<String>,)>("SELECT logo_image_path FROM brands ORDER BY id")
+            .fetch_all(&app.db)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|(path,)| path.is_some())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(logos().await, [true, true, false]);
+
+    let removed = [("name", "azure"), ("remove_logo", "1")];
+    app.post_multipart(&owner, "/brands/1/edit", &removed).await;
+    crate::brand_templates::fill_missing_logos(&app.db, &app.upload_dir).await;
+    assert_eq!(logos().await, [false, true, false]);
 }
