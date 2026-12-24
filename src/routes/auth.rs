@@ -2,9 +2,10 @@ use crate::auth::{hash_password, verify_password, CurrentUser, SESSION_USER_ID_K
 use crate::login_limit::{client_id, WINDOW_MINUTES};
 use crate::state::AppState;
 use askama::Template;
-use askama_axum::IntoResponse;
+use askama_web::WebTemplate;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
+use axum::response::IntoResponse;
 use axum::response::Redirect;
 use axum::routing::{get, post};
 use axum::{Form, Router};
@@ -18,13 +19,13 @@ pub fn router() -> Router<AppState> {
         .route("/logout", post(logout))
 }
 
-#[derive(Template)]
+#[derive(Template, WebTemplate)]
 #[template(path = "register.html")]
 struct RegisterTemplate {
     error: Option<String>,
 }
 
-#[derive(Template)]
+#[derive(Template, WebTemplate)]
 #[template(path = "login.html")]
 struct LoginTemplate {
     error: Option<String>,

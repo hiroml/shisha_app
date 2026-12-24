@@ -5,9 +5,10 @@ use crate::ledger::{self, LedgerOption};
 use crate::models::{empty_string_as_none, none_if_empty, remaining_band, Brand, FlavorKind};
 use crate::state::AppState;
 use askama::Template;
-use askama_axum::IntoResponse;
+use askama_web::WebTemplate;
 use axum::extract::{Multipart, Path, Query, State};
 use axum::http::StatusCode;
+use axum::response::IntoResponse;
 use axum::response::Redirect;
 use axum::routing::{get, post};
 use axum::Router;
@@ -17,8 +18,8 @@ use tower_sessions::Session;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/users", get(list))
-        .route("/users/:id", get(show))
-        .route("/u/:token", get(shared))
+        .route("/users/{id}", get(show))
+        .route("/u/{token}", get(shared))
         .route("/profile/edit", get(edit_form).post(update))
         .route("/profile/share", post(issue_share_token))
         .route("/profile/share/stop", post(stop_sharing))
@@ -34,7 +35,7 @@ struct UserRow {
     is_admin: bool,
 }
 
-#[derive(Template)]
+#[derive(Template, WebTemplate)]
 #[template(path = "users_list.html")]
 struct UsersListTemplate {
     display_name: String,
@@ -83,7 +84,7 @@ struct RecentFlavor {
     box_image_path: Option<String>,
 }
 
-#[derive(Template)]
+#[derive(Template, WebTemplate)]
 #[template(path = "user_show.html")]
 struct UserShowTemplate {
     display_name: String,
@@ -173,7 +174,7 @@ async fn show(
     .into_response()
 }
 
-#[derive(Template)]
+#[derive(Template, WebTemplate)]
 #[template(path = "profile_edit.html")]
 struct ProfileEditTemplate {
     display_name: String,
@@ -323,7 +324,7 @@ pub struct SharedQuery {
     ledger_id: Option<i64>,
 }
 
-#[derive(Template)]
+#[derive(Template, WebTemplate)]
 #[template(path = "shared_profile.html")]
 struct SharedProfileTemplate {
     logged_in: bool,
@@ -350,7 +351,7 @@ async fn shared(
     session: Session,
     Path(token): Path<String>,
     Query(query): Query<SharedQuery>,
-) -> askama_axum::Response {
+) -> axum::response::Response {
     let owner = sqlx::query_as::<_, UserProfileRow>(
         "SELECT id, display_name, bio, avatar_image_path, share_token FROM users WHERE share_token = ?",
     )

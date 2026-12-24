@@ -27,13 +27,3 @@ jobs:
       - uses: rustsec/audit-check@v2
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          # RUSTSEC-2026-0459 (libsqlite3-sys) and RUSTSEC-2023-0071 (rsa) both
-          # require a sqlx 0.8 -> 0.9 upgrade that also bumps axum to 0.8
-          # (breaking changes). Confirmed via `cargo build -v` that sqlx-mysql
-          # and rsa never actually get compiled for this crate (sqlx's
-          # Cargo.lock speculatively resolves all optional backends regardless
-          # of enabled features, but only sqlite ends up in the real build
-          # graph) -- real-world exposure is zero, not just low. Dependabot has
-          # opened PRs for the sqlx/axum upgrade; not merged yet pending its own
-          # testing pass.
-          ignore: RUSTSEC-2026-0459,RUSTSEC-2023-0071

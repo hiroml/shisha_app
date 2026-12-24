@@ -2,8 +2,9 @@ use crate::auth::CurrentUser;
 use crate::ledger;
 use crate::state::AppState;
 use askama::Template;
-use askama_axum::IntoResponse;
+use askama_web::WebTemplate;
 use axum::extract::{Path, State};
+use axum::response::IntoResponse;
 use axum::response::Redirect;
 use axum::routing::{get, post};
 use axum::{Form, Router};
@@ -13,8 +14,8 @@ use tower_sessions::Session;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/taste-categories", get(list).post(create))
-        .route("/taste-categories/:id/rename", post(rename))
-        .route("/taste-categories/:id/delete", post(delete))
+        .route("/taste-categories/{id}/rename", post(rename))
+        .route("/taste-categories/{id}/delete", post(delete))
 }
 
 struct TasteCategoryRow {
@@ -22,7 +23,7 @@ struct TasteCategoryRow {
     name: String,
 }
 
-#[derive(Template)]
+#[derive(Template, WebTemplate)]
 #[template(path = "taste_categories.html")]
 struct TasteCategoriesTemplate {
     display_name: String,
