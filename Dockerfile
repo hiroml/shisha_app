@@ -1,4 +1,5 @@
-FROM rust:1-slim AS builder
+# 実行側のDebianと揃える。新しいglibcでビルドすると、実行側で起動できない。
+FROM rust:1-slim-bookworm AS builder
 WORKDIR /app
 RUN apt-get update && apt-get install -y pkg-config libssl-dev && rm -rf /var/lib/apt/lists/*
 COPY Cargo.toml Cargo.lock* ./

@@ -27,3 +27,16 @@ jobs:
       - uses: rustsec/audit-check@v2
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
+
+  # テストが通っても、本番用イメージでは起動しないことがある(ビルド側と実行側のOSの差など)。
+  docker-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t shisha-cellar .
+      - name: Start the image and check /healthz
+        run: |
+          docker run -d --name app -p 3000:3000 \
+            -e DATABASE_URL=sqlite:///tmp/test.db -e UPLOAD_DIR=/tmp/uploads shisha-cellar
+          curl --fail --retry 15 --retry-delay 1 --retry-all-errors http://localhost:3000/healthz \
+            || { docker logs app; exit 1; }
