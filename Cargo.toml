@@ -11,7 +11,7 @@ askama_axum = "0.4"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
 serde = { version = "1", features = ["derive"] }
 tower-http = { version = "0.5", features = ["fs", "trace"] }
-tower-sessions = "0.12"
+tower-sessions = "0.15"
 tower-sessions-sqlx-store = { version = "0.13", features = ["sqlite"] }
 argon2 = "0.5"
 time = "0.3"
