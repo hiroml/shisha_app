@@ -4,6 +4,7 @@ use crate::error::{is_unique_violation, AppError};
 use crate::image_upload::save_uploaded_image;
 use crate::ledger::LedgerOption;
 use crate::models::{empty_string_as_none, none_if_empty, remaining_band, FlavorKind};
+use crate::pricing::{PriceBook, UnitPrice};
 use crate::state::AppState;
 use crate::taste_category;
 use askama::Template;
@@ -132,11 +133,33 @@ struct BrandFilterOption {
     selected: bool,
 }
 
+/// 一覧の区切り。ブランド順のときだけ、ブランドごとに見出しを付ける。
+struct FlavorSection {
+    brand: Option<String>,
+    flavors: Vec<FlavorListItem>,
+}
+
+fn into_sections(flavors: Vec<FlavorListItem>, by_brand: bool) -> Vec<FlavorSection> {
+    let mut sections: Vec<FlavorSection> = Vec::new();
+    for flavor in flavors {
+        let brand = by_brand.then(|| flavor.brand_name.clone());
+        match sections.last_mut() {
+            Some(section) if section.brand == brand => section.flavors.push(flavor),
+            _ => sections.push(FlavorSection {
+                brand,
+                flavors: vec![flavor],
+            }),
+        }
+    }
+    sections
+}
+
 #[derive(Template, WebTemplate)]
 #[template(path = "flavors_list.html")]
 struct FlavorsListTemplate {
     viewer: Viewer,
-    flavors: Vec<FlavorListItem>,
+    flavor_count: usize,
+    sections: Vec<FlavorSection>,
     q: String,
     kind_options: Vec<KindOption>,
     taste_tag_options: Vec<TasteTagFilterOption>,
@@ -291,7 +314,8 @@ pub(super) async fn list(
         sort_links,
         ledgers: viewer.ledgers(&state).await?,
         viewer,
-        flavors,
+        flavor_count: flavors.len(),
+        sections: into_sections(flavors, sort == "brand"),
         q: query.q,
         kind_options,
         taste_tag_options,
@@ -332,8 +356,8 @@ pub struct NewFlavorQuery {
     brand_id: Option<i64>,
 }
 
-/// 満タン時のグラム数。未入力や不正な値は`None`。
-fn parse_capacity(text: &str) -> Option<f64> {
+/// 内容量や値段。未入力や不正な値は`None`。
+fn parse_positive(text: &str) -> Option<f64> {
     text.trim()
         .parse()
         .ok()
@@ -346,6 +370,7 @@ struct FlavorFormInput {
     reading: String,
     new_brand_name: String,
     capacity_grams: String,
+    price_yen: String,
     brand_id: Option<i64>,
     flavor_kind: String,
     taste_tags: Vec<i64>,
@@ -363,6 +388,7 @@ struct FlavorNewTemplate {
     reading: String,
     new_brand_name: String,
     capacity_grams: String,
+    price_yen: String,
     selected_brand: Option<SelectedBrandInfo>,
     kind_options: Vec<KindFormOption>,
     taste_tag_options: Vec<TasteTagOption>,
@@ -445,6 +471,7 @@ async fn render_new(
         reading: input.reading,
         new_brand_name: input.new_brand_name,
         capacity_grams: input.capacity_grams,
+        price_yen: input.price_yen,
         selected_brand,
         kind_options: kind_form_options(&input.flavor_kind),
         taste_tag_options: taste_tag_form_options(state, viewer.ledger.id, &input.taste_tags)
@@ -526,6 +553,9 @@ async fn save_taste_tags(
 
 const SAME_NAME: &str = "そのブランドに同名のフレーバーが既に登録されています。";
 const BAD_CAPACITY: &str = "内容量は0より大きい数字で入力してください。";
+const BAD_PRICE: &str = "値段は0より大きい数字で入力してください。";
+const PRICE_NEEDS_CAPACITY: &str =
+    "値段を入力するときは、内容量も入力してください（1gあたりの単価を計算するため）。";
 
 /// 登録・編集フォームの中身。
 #[derive(Default)]
@@ -555,6 +585,7 @@ async fn read_form(mut multipart: axum::extract::Multipart, upload_dir: &str) ->
             "brand_id" => input.brand_id = text.parse().ok(),
             "new_brand_name" => input.new_brand_name = text,
             "capacity_grams" => input.capacity_grams = text,
+            "price_yen" => input.price_yen = text,
             "flavor_kind" => input.flavor_kind = text,
             "taste_tags" => input.taste_tags.extend(text.parse::<i64>()),
             "remove_image" => form.remove_image = true,
@@ -564,20 +595,27 @@ async fn read_form(mut multipart: axum::extract::Multipart, upload_dir: &str) ->
     form
 }
 
-/// 入力の誤りを調べ、問題がなければ種類と内容量を返す。
-fn validate(form: &FlavorForm) -> Result<(FlavorKind, Option<f64>), String> {
+/// 入力の誤りを調べ、問題がなければ種類・内容量・値段を返す。
+fn validate(form: &FlavorForm) -> Result<(FlavorKind, Option<f64>, Option<f64>), String> {
     if form.input.name.is_empty() {
         return Err("フレーバー名を入力してください。".to_string());
     }
     let kind = FlavorKind::from_str_opt(&form.input.flavor_kind)
         .ok_or_else(|| "種類を選択してください。".to_string())?;
-    let capacity = parse_capacity(&form.input.capacity_grams);
+    let capacity = parse_positive(&form.input.capacity_grams);
     if capacity.is_none() && !form.input.capacity_grams.is_empty() {
         return Err(BAD_CAPACITY.to_string());
     }
+    let price = parse_positive(&form.input.price_yen);
+    if price.is_none() && !form.input.price_yen.is_empty() {
+        return Err(BAD_PRICE.to_string());
+    }
+    if price.is_some() && capacity.is_none() {
+        return Err(PRICE_NEEDS_CAPACITY.to_string());
+    }
     match &form.upload_error {
         Some(e) => Err(e.clone()),
-        None => Ok((kind, capacity)),
+        None => Ok((kind, capacity, price)),
     }
 }
 
@@ -588,7 +626,7 @@ async fn create(
     multipart: axum::extract::Multipart,
 ) -> Result<Response, AppError> {
     let form = read_form(multipart, &state.upload_dir).await;
-    let (kind, capacity) = match validate(&form) {
+    let (kind, capacity, price) = match validate(&form) {
         Ok(values) => values,
         Err(e) => return render_new(current_user, viewer, &state, form.input, Some(e)).await,
     };
@@ -599,7 +637,7 @@ async fn create(
 
     let mut tx = state.db.begin().await?;
     let result = sqlx::query(
-        "INSERT INTO flavors (owner_user_id, ledger_id, brand_id, name, box_image_path, flavor_kind, reading, capacity_grams) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO flavors (owner_user_id, ledger_id, brand_id, name, box_image_path, flavor_kind, reading, capacity_grams, price_yen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(viewer.ledger.owner_user_id)
     .bind(viewer.ledger.id)
@@ -609,6 +647,7 @@ async fn create(
     .bind(kind.as_str())
     .bind(none_if_empty(&form.input.reading))
     .bind(capacity)
+    .bind(price)
     .execute(&mut *tx)
     .await;
     let flavor_id = match result {
@@ -635,6 +674,7 @@ struct FlavorDetailRow {
     notes: Option<String>,
     reading: Option<String>,
     capacity_grams: Option<f64>,
+    price_yen: Option<f64>,
     mark: String,
 }
 
@@ -659,6 +699,7 @@ struct MixUsage {
 #[template(path = "flavor_show.html")]
 struct FlavorShowTemplate {
     viewer: Viewer,
+    unit_price: Option<UnitPrice>,
     id: i64,
     mark: String,
     name: String,
@@ -697,7 +738,7 @@ pub(super) async fn show(
         return Ok(back_to(&viewer, "/flavors"));
     }
     let flavor = sqlx::query_as::<_, FlavorDetailRow>(
-        "SELECT id, brand_id, name, box_image_path, flavor_kind, remaining_percent, notes, reading, capacity_grams, mark
+        "SELECT id, brand_id, name, box_image_path, flavor_kind, remaining_percent, notes, reading, capacity_grams, price_yen, mark
          FROM flavors WHERE id = ?",
     )
     .bind(id)
@@ -771,8 +812,14 @@ pub(super) async fn show(
         .map(|c| (c * flavor.remaining_percent / 100.0).round() as i64)
         .unwrap_or(0);
 
+    let unit_price = PriceBook::load(&state, viewer.ledger.id).await?.unit_price(
+        flavor.brand_id,
+        flavor.price_yen,
+        flavor.capacity_grams,
+    );
     Ok(FlavorShowTemplate {
         viewer,
+        unit_price,
         id: flavor.id,
         mark: flavor.mark,
         name: flavor.name,
@@ -930,6 +977,7 @@ struct FlavorEditTemplate {
     box_image_path: Option<String>,
     reading: String,
     capacity_grams: String,
+    price_yen: String,
     kind_options: Vec<KindFormOption>,
     taste_tag_options: Vec<TasteTagOption>,
     /// このフレーバーを使うミックス。残っている間は削除できない。
@@ -945,13 +993,13 @@ async fn edit_form(
     if !viewer.enter_item(&state, FIND_LEDGER, id).await? {
         return Ok(back_to(&viewer, "/flavors"));
     }
-    let (name, reading, flavor_kind, capacity): (String, Option<String>, String, Option<f64>) =
-        sqlx::query_as(
-            "SELECT name, reading, flavor_kind, capacity_grams FROM flavors WHERE id = ?",
-        )
-        .bind(id)
-        .fetch_one(&state.db)
-        .await?;
+    type Row = (String, Option<String>, String, Option<f64>, Option<f64>);
+    let (name, reading, flavor_kind, capacity, price): Row = sqlx::query_as(
+        "SELECT name, reading, flavor_kind, capacity_grams, price_yen FROM flavors WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_one(&state.db)
+    .await?;
     let taste_tags = sqlx::query_as::<_, (i64,)>(
         "SELECT taste_category_id FROM flavor_taste_categories WHERE flavor_id = ?",
     )
@@ -965,6 +1013,7 @@ async fn edit_form(
         name,
         reading: reading.unwrap_or_default(),
         capacity_grams: capacity.map(|c| c.to_string()).unwrap_or_default(),
+        price_yen: price.map(|p| p.to_string()).unwrap_or_default(),
         flavor_kind,
         taste_tags,
         ..Default::default()
@@ -1003,6 +1052,7 @@ async fn render_edit(
         box_image_path,
         reading: input.reading,
         capacity_grams: input.capacity_grams,
+        price_yen: input.price_yen,
         kind_options: kind_form_options(&input.flavor_kind),
         taste_tag_options: taste_tag_form_options(state, viewer.ledger.id, &input.taste_tags)
             .await?,
@@ -1022,7 +1072,7 @@ async fn update_details(
         return Ok(back_to(&viewer, "/flavors"));
     }
     let form = read_form(multipart, &state.upload_dir).await;
-    let (kind, capacity) = match validate(&form) {
+    let (kind, capacity, price) = match validate(&form) {
         Ok(values) => values,
         Err(e) => return render_edit(current_user, viewer, &state, id, form.input, Some(e)).await,
     };
@@ -1031,6 +1081,7 @@ async fn update_details(
     let result = sqlx::query(
         "UPDATE flavors SET name = ?1, reading = ?2, flavor_kind = ?3, capacity_grams = ?4,
                 box_image_path = CASE WHEN ?5 THEN ?6 ELSE box_image_path END,
+                price_yen = ?8,
                 updated_at = datetime('now')
          WHERE id = ?7",
     )
@@ -1041,6 +1092,7 @@ async fn update_details(
     .bind(form.image_path.is_some() || form.remove_image)
     .bind(&form.image_path)
     .bind(id)
+    .bind(price)
     .execute(&mut *tx)
     .await;
     match result {

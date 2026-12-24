@@ -26,6 +26,9 @@
   {% if let Some(kind_label) = brand.primary_kind_label() %}
   <p>主な種別: {{ kind_label }}</p>
   {% endif %}
+  {% if !prices.is_empty() %}
+  <p>標準価格: {{ prices }} <span class="card-meta">値段が未入力のフレーバーの原価計算に使います</span></p>
+  {% endif %}
   {% if let Some(description) = brand.description %}
   <p class="profile-bio">{{ description }}</p>
   {% endif %}

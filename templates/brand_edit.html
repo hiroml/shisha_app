@@ -30,6 +30,16 @@
       <label for="brand-kind-{{ opt.value }}">{{ opt.label }}</label>
       {% endfor %}
     </div>
+    <fieldset class="price-rows">
+      <legend>標準価格（値段が未入力のフレーバーの原価計算に使います）</legend>
+      {% for p in prices %}
+      <div class="price-row">
+        <input type="number" name="price_grams" min="0.1" step="any" inputmode="decimal" value="{{ p.grams }}" aria-label="内容量"><span>g</span>
+        <input type="number" name="price_yen" min="1" step="any" inputmode="decimal" value="{{ p.yen }}" aria-label="値段"><span>円</span>
+      </div>
+      {% endfor %}
+      {% if has_template_prices %}<p class="card-meta">すべて空にして保存すると、アプリの既定値に戻ります。</p>{% endif %}
+    </fieldset>
     <label>
       概要・説明
       <textarea name="description">{% if let Some(d) = brand.description %}{{ d }}{% endif %}</textarea>
@@ -51,12 +61,16 @@
   {% if let Some(message) = delete_error %}
   <p class="error" role="alert">{{ message }}</p>
   {% endif %}
-  {% if flavor_count > 0 && move_targets.is_empty() %}
-  <p class="card-meta">フレーバーが{{ flavor_count }}件あり、移動先になるブランドがないため、削除できません。</p>
-  {% else %}
+  {% if flavor_count == 0 %}
   <form method="post" action="/brands/{{ brand.id }}/delete" data-confirm="ブランド「{{ brand.name }}」を削除しますか？ 元に戻せません。">
-    {% if flavor_count > 0 %}
-    <p class="card-meta">フレーバーが{{ flavor_count }}件あります。別のブランドに移してから削除します。残量・評価・ミックスはそのまま残ります。</p>
+    <button type="submit" class="button--danger">削除</button>
+  </form>
+  {% else %}
+  <p class="card-meta">フレーバーが{{ flavor_count }}件あります。</p>
+  {% if !move_targets.is_empty() %}
+  <h4>フレーバーを別のブランドに移して削除</h4>
+  <p class="card-meta">残量・評価・ミックスはそのまま残ります。</p>
+  <form method="post" action="/brands/{{ brand.id }}/delete" data-confirm="フレーバー{{ flavor_count }}件を移して、ブランド「{{ brand.name }}」を削除しますか？ 元に戻せません。">
     <label>
       フレーバーの移動先
       <select name="move_to" required>
@@ -67,10 +81,22 @@
       </select>
     </label>
     <button type="submit" class="button--danger">フレーバーを移して削除</button>
-    {% else %}
-    <button type="submit" class="button--danger">削除</button>
-    {% endif %}
   </form>
+  {% endif %}
+  <h4>フレーバーもすべて削除</h4>
+  {% if used_in.is_empty() %}
+  <form method="post" action="/brands/{{ brand.id }}/delete" data-confirm="ブランド「{{ brand.name }}」と、中のフレーバー{{ flavor_count }}件をすべて削除しますか？ 残量・評価・メモも消え、元に戻せません。">
+    <input type="hidden" name="with_flavors" value="1">
+    <button type="submit" class="button--danger">フレーバー{{ flavor_count }}件ごと削除</button>
+  </form>
+  {% else %}
+  <p class="card-meta">次のミックスで使っているフレーバーがあるため、まとめて削除できません。先にミックスから外すか、ミックスを削除してください。</p>
+  <ul>
+    {% for mix in used_in %}
+    <li><a href="/mixes/{{ mix.id }}/edit">{{ mix.name }}</a></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
   {% endif %}
   <p><a class="button button--secondary" href="/brands/{{ brand.id }}">← {{ brand.name }}に戻る</a></p>
 </section>

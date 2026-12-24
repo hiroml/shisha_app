@@ -5,6 +5,7 @@ use crate::error::{is_unique_violation, AppError};
 use crate::image_upload::save_uploaded_image;
 use crate::ledger::LedgerOption;
 use crate::models::{empty_string_as_none, none_if_empty, Brand, FlavorKind};
+use crate::pricing::{price_text, template_prices, Price, PriceBook};
 use crate::state::AppState;
 use askama::Template;
 use askama_web::WebTemplate;
@@ -406,6 +407,8 @@ struct BrandShowTemplate {
     viewer: Viewer,
     brand: Brand,
     flavors: Vec<FlavorSummary>,
+    /// 標準価格。共有画面では空。
+    prices: String,
 }
 
 pub(super) async fn show(
@@ -430,8 +433,17 @@ pub(super) async fn show(
     .fetch_all(&state.db)
     .await?;
 
+    let prices = if viewer.can_edit() {
+        let book = PriceBook::load(&state, viewer.ledger.id).await?;
+        let texts: Vec<String> = book.prices(id).iter().map(price_text).collect();
+        texts.join(" / ")
+    } else {
+        String::new()
+    };
+
     Ok(BrandShowTemplate {
         viewer,
+        prices,
         brand,
         flavors,
     }
@@ -446,11 +458,60 @@ struct BrandEditTemplate {
     current_user_avatar: Option<String>,
     current_user_is_admin: bool,
     brand: Brand,
+    prices: Vec<PriceInput>,
+    has_template_prices: bool,
     error: Option<String>,
     kind_options: Vec<BrandKindOption>,
     flavor_count: i64,
     move_targets: Vec<MoveTarget>,
+    /// このブランドのフレーバーを使うミックス。残っている間は、まとめて削除できない。
+    used_in: Vec<MoveTarget>,
     delete_error: Option<&'static str>,
+}
+
+/// 標準価格の入力欄1行。誤りがあっても再表示できるよう文字列で持つ。
+#[derive(Clone, Default, PartialEq)]
+struct PriceInput {
+    grams: String,
+    yen: String,
+}
+
+const PRICE_ROWS: usize = 3;
+
+fn price_inputs(prices: &[Price]) -> Vec<PriceInput> {
+    prices
+        .iter()
+        .map(|p| PriceInput {
+            grams: p.grams.to_string(),
+            yen: p.yen.to_string(),
+        })
+        .collect()
+}
+
+/// 空の行は無視する。片方だけ、または不正な数字ならエラー。
+fn parse_prices(inputs: &[PriceInput]) -> Result<Vec<Price>, String> {
+    let positive = |text: &str| {
+        text.parse::<f64>()
+            .ok()
+            .filter(|v| v.is_finite() && *v > 0.0)
+    };
+    let mut prices: Vec<Price> = Vec::new();
+    for row in inputs {
+        if row.grams.is_empty() && row.yen.is_empty() {
+            continue;
+        }
+        let (Some(grams), Some(yen)) = (positive(&row.grams), positive(&row.yen)) else {
+            return Err(
+                "標準価格は、内容量と値段の両方を0より大きい数字で入力してください。".to_string(),
+            );
+        };
+        if prices.iter().any(|p| p.grams == grams) {
+            return Err("標準価格に同じ内容量が2つあります。".to_string());
+        }
+        prices.push(Price { grams, yen });
+    }
+    prices.sort_by(|a, b| a.grams.total_cmp(&b.grams));
+    Ok(prices)
 }
 
 #[derive(sqlx::FromRow)]
@@ -490,16 +551,20 @@ async fn edit_form(
     let brand = find_brand(&state, id).await?;
     let delete_error = match query.delete_error.as_str() {
         "" => None,
+        "in_use" => Some("ミックスで使っているフレーバーがあるため、削除を中止しました。"),
         "same_name" => Some("移動先に同じ名前のフレーバーがあるため、削除を中止しました。どちらかの名前を変えてからお試しください。"),
         _ => Some("削除できませんでした。フレーバーの移動先を選んでください。"),
     };
-    render_edit(current_user, &state, brand, None, delete_error).await
+    let book = PriceBook::load(&state, viewer.ledger.id).await?;
+    let prices = price_inputs(book.prices(id));
+    render_edit(current_user, &state, brand, prices, None, delete_error).await
 }
 
 async fn render_edit(
     current_user: CurrentUser,
     state: &AppState,
     brand: Brand,
+    mut prices: Vec<PriceInput>,
     error: Option<String>,
     delete_error: Option<&'static str>,
 ) -> Result<Response, AppError> {
@@ -515,7 +580,20 @@ async fn render_edit(
     .fetch_all(&state.db)
     .await?;
 
+    let used_in = sqlx::query_as::<_, MoveTarget>(
+        "SELECT DISTINCT m.id, m.name FROM mixes m
+         JOIN mix_flavors mf ON mf.mix_id = m.id JOIN flavors f ON f.id = mf.flavor_id
+         WHERE f.brand_id = ? ORDER BY m.name",
+    )
+    .bind(brand.id)
+    .fetch_all(&state.db)
+    .await?;
+    if prices.len() < PRICE_ROWS {
+        prices.resize(PRICE_ROWS, PriceInput::default());
+    }
     Ok(BrandEditTemplate {
+        prices,
+        has_template_prices: !template_prices(&brand.name).is_empty(),
         display_name: current_user.display_name,
         current_user_id: current_user.id,
         current_user_avatar: current_user.avatar_image_path,
@@ -525,6 +603,7 @@ async fn render_edit(
         error,
         flavor_count,
         move_targets,
+        used_in,
         delete_error,
     }
     .into_response())
@@ -541,6 +620,7 @@ async fn update(
         return Ok(back_to(&viewer, "/brands"));
     }
     let mut brand = find_brand(&state, id).await?;
+    let mut price_rows: Vec<PriceInput> = Vec::new();
     let mut remove_logo = false;
     let mut new_logo_path: Option<String> = None;
     let mut error: Option<String> = None;
@@ -562,6 +642,17 @@ async fn update(
                     FlavorKind::from_str_opt(field.text().await.unwrap_or_default().trim())
                         .map(|k| k.as_str().to_string());
             }
+            // 内容量・値段の順に、行ごとに並んで届く。
+            Some("price_grams") => price_rows.push(PriceInput {
+                grams: field.text().await.unwrap_or_default().trim().to_string(),
+                yen: String::new(),
+            }),
+            Some("price_yen") => {
+                let yen = field.text().await.unwrap_or_default().trim().to_string();
+                if let Some(row) = price_rows.last_mut() {
+                    row.yen = yen;
+                }
+            }
             Some("remove_logo") => remove_logo = true,
             Some("logo") => match save_uploaded_image(field, &state.upload_dir, "brands").await {
                 Ok(Some(uploaded)) => new_logo_path = Some(uploaded.relative_path),
@@ -574,9 +665,18 @@ async fn update(
     if brand.name.is_empty() {
         error = Some("ブランド名を入力してください。".to_string());
     }
+    let prices = match parse_prices(&price_rows) {
+        Ok(prices) => prices,
+        Err(e) => {
+            error = error.or(Some(e));
+            Vec::new()
+        }
+    };
     if error.is_some() {
-        return render_edit(current_user, &state, brand, error, None).await;
+        return render_edit(current_user, &state, brand, price_rows, error, None).await;
     }
+
+    let mut tx = state.db.begin().await?;
 
     let result = sqlx::query(
         "UPDATE brands SET name = ?1, region = ?2, reading = ?3, description = ?4, primary_kind = ?5,
@@ -593,14 +693,16 @@ async fn update(
     .bind(new_logo_path.is_some() || remove_logo)
     .bind(&new_logo_path)
     .bind(id)
-    .execute(&state.db)
+    .execute(&mut *tx)
     .await;
     match result {
         Err(e) if is_unique_violation(&e) => {
+            drop(tx);
             render_edit(
                 current_user,
                 &state,
                 brand,
+                price_rows,
                 Some(SAME_NAME.to_string()),
                 None,
             )
@@ -608,15 +710,45 @@ async fn update(
         }
         result => {
             result?;
+            save_prices(&mut tx, id, &brand.name, &prices).await?;
+            tx.commit().await?;
             Ok(Redirect::to(&format!("/brands/{id}")).into_response())
         }
     }
+}
+
+/// 既定値と同じか空なら保存せず、既定値に任せる（既定値を見直したときに反映されるように）。
+async fn save_prices(
+    db: &mut sqlx::SqliteConnection,
+    brand_id: i64,
+    brand_name: &str,
+    prices: &[Price],
+) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM brand_prices WHERE brand_id = ?")
+        .bind(brand_id)
+        .execute(&mut *db)
+        .await?;
+    if prices == template_prices(brand_name) {
+        return Ok(());
+    }
+    for price in prices {
+        sqlx::query("INSERT INTO brand_prices (brand_id, grams, yen) VALUES (?, ?, ?)")
+            .bind(brand_id)
+            .bind(price.grams)
+            .bind(price.yen)
+            .execute(&mut *db)
+            .await?;
+    }
+    Ok(())
 }
 
 #[derive(Deserialize)]
 struct DeleteForm {
     #[serde(default, deserialize_with = "empty_string_as_none")]
     move_to: Option<i64>,
+    /// `1`なら、中のフレーバーも削除する。
+    #[serde(default)]
+    with_flavors: String,
 }
 
 /// ブランドを削除する。フレーバーがあれば、同じ台帳の別ブランドへ移してから削除する。
@@ -630,11 +762,13 @@ async fn delete(
     if !viewer.enter_item(&state, FIND_LEDGER, id).await? {
         return Ok(back_to(&viewer, "/brands"));
     }
-    let target = match delete_brand(&state.db, id, form.move_to).await {
+    let with_flavors = form.with_flavors == "1";
+    let target = match delete_brand(&state.db, id, form.move_to, with_flavors).await {
         Ok(true) => match form.move_to {
             Some(target) => format!("/brands/{target}"),
             None => "/brands".to_string(),
         },
+        Ok(false) if with_flavors => format!("/brands/{id}/edit?delete_error=in_use"),
         Ok(false) => format!("/brands/{id}/edit?delete_error=failed"),
         Err(e) if is_unique_violation(&e) => format!("/brands/{id}/edit?delete_error=same_name"),
         Err(e) => return Err(e.into()),
@@ -647,6 +781,7 @@ async fn delete_brand(
     db: &sqlx::SqlitePool,
     id: i64,
     move_to: Option<i64>,
+    with_flavors: bool,
 ) -> Result<bool, sqlx::Error> {
     let mut tx = db.begin().await?;
     if let Some(target) = move_to {
@@ -660,6 +795,29 @@ async fn delete_brand(
         .bind(id)
         .execute(&mut *tx)
         .await?;
+    } else if with_flavors {
+        // ミックスで使用中のものがあれば、レシピを壊さないよう全体を取り消す。
+        let (in_use,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM mix_flavors mf JOIN flavors f ON f.id = mf.flavor_id
+                            WHERE f.brand_id = ?)",
+        )
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if in_use {
+            return Ok(false);
+        }
+        sqlx::query(
+            "DELETE FROM flavor_taste_categories
+             WHERE flavor_id IN (SELECT id FROM flavors WHERE brand_id = ?)",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("DELETE FROM flavors WHERE brand_id = ?")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
     }
     let deleted = sqlx::query(
         "DELETE FROM brands WHERE id = ?1

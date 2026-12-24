@@ -48,6 +48,7 @@
           {% for link in sort_links %}
           <th><a href="{{ link.href }}" class="{% if link.active %}active{% endif %}">{{ link.label }}</a></th>
           {% endfor %}
+          {% if viewer.can_edit() %}<th>1gあたり</th>{% endif %}
         </tr>
       </thead>
       <tbody>
@@ -65,13 +66,21 @@
           <td>
             {% if let Some(avg) = row.avg_rating %}{{ "{:.1}"|format(avg) }}{% else %}-{% endif %}
           </td>
+          {% if viewer.can_edit() %}<td>{% if let Some(p) = row.unit_price %}{{ p }}{% else %}-{% endif %}</td>{% endif %}
         </tr>
         {% endfor %}
         {% if rows.is_empty() %}
-        <tr><td colspan="5">該当するフレーバーがありません。</td></tr>
+        <tr><td colspan="6">該当するフレーバーがありません。</td></tr>
         {% endif %}
       </tbody>
     </table>
   </div>
+  {% if viewer.can_edit() %}
+  <p class="card-meta">1gあたりの「約」は、ブランドの標準価格から計算した目安です。フレーバーの編集画面で実際の値段を入力できます。</p>
+  {% if !price_rows.is_empty() %}
+  <h3>ブランドの定価</h3>
+  {% include "_price_table.html" %}
+  {% endif %}
+  {% endif %}
 </section>
 {% endblock %}

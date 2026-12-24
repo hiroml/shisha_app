@@ -112,3 +112,9 @@ description: Shisha Cellar（自宅シーシャフレーバー管理アプリ）
 
 ## 詳細は
 要件の全文は `docs/requirements.md` を参照。開発・デプロイ手順は `.claude/skills/shisha-app-workflow/SKILL.md` を参照。
+
+## 原価（`src/pricing.rs`）
+- 単価は「フレーバーの`price_yen`÷`capacity_grams`」。どちらかがなければ、ブランドの標準価格のうち内容量に一番近いサイズから求める（`PriceBook::unit_price`）。
+- 標準価格の既定値は`BrandTemplate::prices`にあり、ブランド名の一致で引く。`brand_prices`に行があるのは、ユーザーが既定値から変えたブランドだけ。
+- ミックスの原価は`mix_cost`で計算し、保存しない。入力中の表示は`static/js/mix-form.js`に同じ計算があるので、決まりを変えるときは両方直す。
+- 価格・原価は編集できる人にだけ見せる（`viewer.can_edit()`）。

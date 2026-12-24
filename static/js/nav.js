@@ -99,3 +99,17 @@
     });
   });
 })();
+
+// 右下の「一番上に戻る」ボタン。少し下までスクロールしたときだけ出す。
+document.addEventListener("DOMContentLoaded", () => {
+  const button = document.querySelector("[data-to-top]");
+  if (!button) return;
+  const update = () => button.classList.toggle("to-top--hidden", window.scrollY < 300);
+  window.addEventListener("scroll", update, { passive: true });
+  button.addEventListener("click", (event) => {
+    event.preventDefault();
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+  });
+  update();
+});

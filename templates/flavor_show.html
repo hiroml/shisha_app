@@ -12,6 +12,9 @@
     <div class="button-group">
       {% if viewer.can_edit() %}
       <a class="button button--secondary" href="{{ viewer.base() }}/flavors/{{ id }}/edit">編集</a>
+      <form method="post" action="/flavors/{{ id }}/delete" class="inline-form" data-confirm="フレーバー「{{ name }}」を削除しますか？ 残量・評価・メモも消え、元に戻せません。">
+        <button type="submit" class="button button--danger">削除</button>
+      </form>
       {% endif %}
       <a class="button button--secondary" href="{{ viewer.base() }}/brands/{{ brand_id }}">{{ brand_name }} を見る</a>
     </div>
@@ -41,6 +44,14 @@
         </p>
         <p>残量: {{ remaining_percent_rounded }}%{% if let Some(capacity) = capacity_grams_rounded %}（{{ remaining_grams_rounded }}g / {{ capacity }}g）{% endif %}</p>
         {% if viewer.can_edit() %}
+        <p>単価:
+          {% if let Some(unit) = unit_price %}
+          1gあたり {% if unit.is_default %}約{% endif %}{{ unit.per_gram_text() }}
+          <span class="card-meta">{% if unit.is_default %}ブランドの標準価格（{{ unit.base_text() }}）から計算。「編集」で実際の値段を入力できます{% else %}{{ unit.base_text() }}で購入{% endif %}</span>
+          {% else %}
+          未設定 <span class="card-meta">「編集」で値段と内容量を入力すると計算します</span>
+          {% endif %}
+        </p>
         <form method="post" action="/flavors/{{ id }}/remaining" class="stock-form" data-stock-form data-capacity="{% if let Some(capacity) = capacity_grams_rounded %}{{ capacity }}{% endif %}">
           <p class="card-meta">バーをクリックまたはドラッグして、おおよその残量を選んでください。</p>
           <input type="range" class="stock-slider battery--{{ remaining_band }}" name="percent" min="0" max="100" step="0.1" value="{{ remaining_percent }}" style="--fill: {{ remaining_percent }}%" aria-label="残量">

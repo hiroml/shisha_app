@@ -760,7 +760,7 @@ async fn lists_show_the_number_of_matches() {
         ("/mixes?q=zzz", "該当するミックス: 0件"),
         (
             "/brands",
-            "登録済みのブランド: 1件 / 未登録の有名ブランド: 33件",
+            "登録済みのブランド: 1件 / 未登録の有名ブランド: 34件",
         ),
         (
             "/brands?q=Fakher",
@@ -1400,4 +1400,252 @@ async fn flavors_can_be_marked_and_filtered() {
     app.post(&owner, "/flavors/2/mark", "mark=").await;
     let page = app.get(&owner, "/flavors/2").await.body;
     assert!(page.contains("苦手に登録"));
+}
+
+#[tokio::test]
+async fn mix_cost_uses_own_prices_and_brand_defaults() {
+    let app = App::new().await;
+    let owner = app.register("owner").await;
+    let add = |fields: Vec<(&'static str, &'static str)>| {
+        let (app, owner) = (&app, &owner);
+        async move { app.post_multipart(owner, "/flavors", &fields).await }
+    };
+    // 有名ブランドは、値段を入れなくても標準価格(50g 1,750円)から計算する。
+    let base = [("new_brand_name", "Dozaj"), ("flavor_kind", "blonde")];
+    let page = add([&base[..], &[("name", "Mint")]].concat()).await;
+    assert_eq!(page.location, "/flavors/1");
+    let own = [
+        ("name", "Grape"),
+        ("capacity_grams", "100"),
+        ("price_yen", "2000"),
+    ];
+    add([&base[..], &own].concat()).await;
+    let page = add([&base[..], &[("name", "X"), ("price_yen", "2000")]].concat()).await;
+    assert!(page.body.contains("内容量も入力してください"));
+    let page = app.get(&owner, "/flavors/1").await.body;
+    assert!(page.contains("35.0円") && page.contains("50g 1,750円"));
+    let page = app.get(&owner, "/flavors/2").await.body;
+    assert!(page.contains("20.0円") && page.contains("100g 2,000円で購入"));
+
+    // 4g × 35円 + 6g × 20円 = 260円
+    let mix = [
+        ("name", "Night"),
+        ("flavor_ids", "1"),
+        ("flavor_ids", "2"),
+        ("grams_1", "4"),
+        ("grams_2", "6"),
+    ];
+    app.post_multipart(&owner, "/mixes", &mix).await;
+    // 割合だけなら15gとして、7.5g × 35円 + 7.5g × 20円 = 412.5円
+    let ratio = [
+        ("name", "Ratio"),
+        ("flavor_ids", "1"),
+        ("flavor_ids", "2"),
+        ("ratio_1", "50"),
+        ("ratio_2", "50"),
+    ];
+    app.post_multipart(&owner, "/mixes", &ratio).await;
+    let page = app.get(&owner, "/mixes/1").await.body;
+    for expected in ["約260円", "140円", "120円"] {
+        assert!(page.contains(expected), "{expected}");
+    }
+    assert!(app.get(&owner, "/mixes/2").await.body.contains("合計15g"));
+    assert!(app
+        .get(&owner, "/mixes")
+        .await
+        .body
+        .contains("原価: 約260円"));
+    assert!(app
+        .get(&owner, "/mixes/new")
+        .await
+        .body
+        .contains("data-unit=\"35\""));
+
+    // 標準価格はブランドごとに変えられる。空にすると既定値に戻る。
+    let edit = |grams: &'static str, yen: &'static str| {
+        let (app, owner) = (&app, &owner);
+        async move {
+            let fields = [
+                ("name", "Dozaj"),
+                ("price_grams", grams),
+                ("price_yen", yen),
+            ];
+            app.post_multipart(owner, "/brands/1/edit", &fields).await
+        }
+    };
+    assert!(edit("50", "").await.body.contains("内容量と値段の両方"));
+    assert_eq!(edit("50", "1000").await.location, "/brands/1");
+    assert!(app.get(&owner, "/mixes/1").await.body.contains("約200円"));
+    edit("", "").await;
+    assert_eq!(app.count("brand_prices").await, 0);
+    assert!(app.get(&owner, "/mixes/1").await.body.contains("約260円"));
+
+    // 原価は共有画面に出さない。
+    app.post(&owner, "/profile/share", "").await;
+    let url = format!("/u/{}", app.share_token().await);
+    for path in ["/mixes", "/mixes/1", "/flavors/2", "/brands/1"] {
+        let page = app.get("", &format!("{url}{path}")).await;
+        assert_eq!(page.status, StatusCode::OK, "{path}");
+        for secret in ["原価", "単価", "標準価格"] {
+            assert!(!page.body.contains(secret), "{path} {secret}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn price_tables_are_shown_to_editors() {
+    let app = App::new().await;
+    let owner = app.register("owner").await;
+    app.post(&owner, "/brands/from-template", "slug=azure")
+        .await;
+    let fields = [
+        ("name", "Mint"),
+        ("brand_id", "1"),
+        ("flavor_kind", "blonde"),
+    ];
+    app.post_multipart(&owner, "/flavors", &fields).await;
+    let page = app.get(&owner, "/inventory").await.body;
+    for expected in ["約40.0円", "約1,200円", "<td>4,000円</td>"] {
+        assert!(page.contains(expected), "{expected}");
+    }
+    let page = app.get(&owner, "/admin").await.body;
+    assert!(page.contains("DARKSIDE") && page.contains("<td>4,400円</td>"));
+
+    app.post(&owner, "/profile/share", "").await;
+    let url = format!("/u/{}/inventory", app.share_token().await);
+    let page = app.get("", &url).await.body;
+    assert!(page.contains("Mint") && !page.contains("1gあたり") && !page.contains("定価"));
+}
+
+#[tokio::test]
+async fn brand_sort_shows_brand_headings() {
+    let app = App::new().await;
+    let owner = app.register("owner").await;
+    app.seed_mix(&owner).await;
+    let fields = [
+        ("name", "Aaa"),
+        ("new_brand_name", "Zed"),
+        ("flavor_kind", "dark"),
+    ];
+    app.post_multipart(&owner, "/flavors", &fields).await;
+    let page = app.get(&owner, "/flavors?sort=brand").await.body;
+    let at = |text: &str| page.find(text).unwrap_or_else(|| panic!("{text}"));
+    let headings = [
+        at("brand-divider\">B "),
+        at("<div>Mint</div>"),
+        at("brand-divider\">Zed "),
+        at("<div>Aaa</div>"),
+    ];
+    assert!(headings.is_sorted());
+    let page = app.get(&owner, "/flavors").await.body;
+    assert!(!page.contains("brand-divider"));
+}
+
+#[tokio::test]
+async fn brand_can_be_deleted_with_its_flavors() {
+    let app = App::new().await;
+    let owner = app.register("owner").await;
+    let guest = app.register("guest").await;
+    app.seed_mix(&owner).await;
+    let fields = [
+        ("name", "Keep"),
+        ("new_brand_name", "Other"),
+        ("flavor_kind", "dark"),
+    ];
+    app.post_multipart(&owner, "/flavors", &fields).await;
+    sqlx::query("INSERT INTO flavor_taste_categories SELECT 1, MIN(id) FROM taste_categories")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    let delete = |cookie: String, body: &'static str| {
+        let app = &app;
+        async move { app.post(&cookie, "/brands/1/delete", body).await.location }
+    };
+
+    // ミックスで使っている間は、何も消さない。
+    let location = delete(owner.clone(), "with_flavors=1").await;
+    assert_eq!(location, "/brands/1/edit?delete_error=in_use");
+    assert_eq!(app.count("flavors").await, 3);
+    assert_eq!(app.count("flavor_taste_categories").await, 1);
+    let page = app.get(&owner, "/brands/1/edit").await.body;
+    assert!(page.contains("まとめて削除できません") && page.contains("Night"));
+
+    app.post(&owner, "/mixes/1/delete", "").await;
+    delete(guest, "with_flavors=1").await;
+    let location = delete(owner.clone(), "").await;
+    assert_eq!(location, "/brands/1/edit?delete_error=failed");
+    assert_eq!(app.count("flavors").await, 3);
+
+    assert_eq!(delete(owner.clone(), "with_flavors=1").await, "/brands");
+    assert_eq!(app.count("brands").await, 1);
+    assert_eq!(app.count("flavors").await, 1);
+    assert_eq!(app.count("flavor_taste_categories").await, 0);
+}
+
+#[tokio::test]
+async fn mix_can_have_its_own_image() {
+    let app = App::new().await;
+    let owner = app.register("owner").await;
+    app.seed_mix(&owner).await;
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(2, 2)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let edit = |file: Vec<u8>, extra: &'static str| {
+        let mut body = Vec::new();
+        for (name, value) in [("name", "Night"), ("flavor_ids", "1"), (extra, "1")] {
+            body.extend(
+                format!(
+                    "--X\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
+                )
+                .into_bytes(),
+            );
+        }
+        let filename = if file.is_empty() { "" } else { "a.png" };
+        body.extend(
+            format!("--X\r\nContent-Disposition: form-data; name=\"image\"; filename=\"{filename}\"\r\nContent-Type: image/png\r\n\r\n")
+                .into_bytes(),
+        );
+        body.extend(file);
+        body.extend(b"\r\n--X--\r\n");
+        let request = Request::post("/mixes/1/edit")
+            .header(header::COOKIE, &owner)
+            .header(header::CONTENT_TYPE, "multipart/form-data; boundary=X")
+            .body(Body::from(body))
+            .unwrap();
+        app.send(request)
+    };
+    let path = || async {
+        let (path,): (Option<String>,) = sqlx::query_as("SELECT image_path FROM mixes")
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+        path
+    };
+
+    let page = edit(b"broken".to_vec(), "x").await;
+    assert!(page.body.contains("画像を読み込めませんでした"));
+    assert_eq!(path().await, None);
+    assert_eq!(edit(png.into_inner(), "x").await.location, "/mixes/1");
+    let saved = path().await.unwrap();
+    // 画像を選ばずに保存しても、今の画像は残る。
+    edit(Vec::new(), "x").await;
+    assert_eq!(path().await.as_ref(), Some(&saved));
+    for uri in ["/mixes", "/mixes/1", "/mixes/1/edit"] {
+        assert!(app.get(&owner, uri).await.body.contains(&saved), "{uri}");
+    }
+
+    // 共有URLでは公開中だけ見える。関係ない人には見せない。
+    app.post(&owner, "/profile/share", "").await;
+    let shared = format!("/u/{}/uploads/{saved}", app.share_token().await);
+    let guest = app.register("guest").await;
+    let own = format!("/uploads/{saved}");
+    assert_eq!(app.get(&owner, &own).await.status, StatusCode::OK);
+    assert_eq!(app.get(&guest, &own).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(app.get("", &shared).await.status, StatusCode::OK);
+    edit(Vec::new(), "is_private").await;
+    assert_eq!(app.get("", &shared).await.status, StatusCode::NOT_FOUND);
+
+    edit(Vec::new(), "remove_image").await;
+    assert_eq!(path().await, None);
 }

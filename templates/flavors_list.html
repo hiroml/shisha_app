@@ -58,7 +58,7 @@
     {% endfor %}
   </nav>
   <div class="list-toolbar">
-    <p class="result-count" role="status">該当するフレーバー: {{ flavors.len() }}件</p>
+    <p class="result-count" role="status">該当するフレーバー: {{ flavor_count }}件</p>
     <nav class="sort-bar" aria-label="並び替え">
       <span class="sort-bar-label">並び替え</span>
       {% for link in sort_links %}
@@ -66,8 +66,12 @@
       {% endfor %}
     </nav>
   </div>
+  {% for section in sections %}
+  {% if let Some(brand) = section.brand %}
+  <h3 class="brand-divider">{{ brand }} <span class="section-count">{{ section.flavors.len() }}</span></h3>
+  {% endif %}
   <div class="card-grid">
-    {% for flavor in flavors %}
+    {% for flavor in section.flavors %}
     <div class="mix-card">
     <a class="card" href="{{ viewer.base() }}/flavors/{{ flavor.id }}">
       {% if let Some(path) = flavor.box_image_path %}
@@ -89,9 +93,10 @@
     {% include "_flavor_marks.html" %}
     </div>
     {% endfor %}
-    {% if flavors.is_empty() %}
-    <p>該当するフレーバーがありません。</p>
-    {% endif %}
   </div>
+  {% endfor %}
+  {% if flavor_count == 0 %}
+  <p>該当するフレーバーがありません。</p>
+  {% endif %}
 </section>
 {% endblock %}

@@ -32,6 +32,11 @@
   </div>
   <p><a class="button button--secondary" href="/users">ユーザー一覧を見る</a></p>
 
+  <details class="mix-section">
+    <summary>有名ブランドの定価（アプリの既定値） <span class="section-count">{{ price_rows.len() }}</span></summary>
+    {% include "_price_table.html" %}
+  </details>
+
   <h3>届いた要望</h3>
   {% for r in requests %}
   <div class="comment {% if r.is_done %}request--done{% endif %}">

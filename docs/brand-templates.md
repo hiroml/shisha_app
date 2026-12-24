@@ -8,7 +8,7 @@
 2. コミットしてデプロイすると、ブランド一覧に表示され、以後の登録時にも使われる。
 3. ロゴのない登録済みブランドには、名前かよみがなが一致すれば起動時に自動で補われる（自分でロゴを削除したブランドは除く）。すでに別の画像があるブランドは変わらない。
 
-**登録済み**の33件は正方形（600×600px）に整えてある（debajは元画像が約100px、Al Fakhamahは200pxと小さく粗い）。新しく追加する画像も、背景つきの正方形にすると一覧できれいに揃う。
+**登録済み**の34件は正方形（600×600px）に整えてある（debajは元画像が約100px、Al Fakhamahは200pxと小さく粗い）。新しく追加する画像も、背景つきの正方形にすると一覧できれいに揃う。
 
 「未確認」はサイトを開いて確かめていないURL、「販売店」「紹介サイト」は公式サイトが見つからなかったもの。空欄は候補も見つかっていない。
 
@@ -40,6 +40,7 @@
 | LIRRA | `lirra.png` | **登録済み** https://hookaton.com/en/tobacco/lirra （販売店） |
 | MALAKI | `malaki.png` | **登録済み** |
 | DARKSIDE | `darkside.png` | **登録済み** https://smokedex.info/en/shisha/brand/darkside （販売店。darkside.ruは無関係のサイト） |
+| BlackBurn | `blackburn.png` | **登録済み** https://www.texashookah.com/shisha/blackburn.html （販売店） |
 | tombacco Black Line | `tombacco-black-line.png` | **登録済み** https://tombacco.co.id/blackline-new/ |
 | DOZAJ BLACK | `dozaj-black.png` | **登録済み** https://hookain.de/en/hookah-tobacco/dozaj/dozaj-black-kash-chic-25-g （販売店） |
 | KISMET | `kismet.png` | **登録済み** https://smokedex.info/en/kismet-noir-black-honey （販売店） |
@@ -68,7 +69,49 @@
 - Social Smoke: https://socialsmoke.com/our-story , https://socialsmoke.com/faq
 - Lirra: https://www.shisharium.com/brand/lirra/
 - DARKSIDE: https://smokedex.info/en/shisha/brand/darkside
+- BlackBurn: https://media.cloud-shisha.com/shisha-book-blackburn/ , https://www.shanti.eu/hookah-tobacco-blackburn-green-t-25-g/ , https://www.hookahvault.com/collections/blackburn
 - DOZAJ BLACK SUBZERO: https://scrapbox.io/zatto/%E3%82%B5%E3%83%96%E3%82%BC%E3%83%AD
 - DEUS: https://www.mof.go.jp/policy/tab_salt/topics/20260904_kouriteika.pdf
 - KRAKEN / Bonche: https://worldhookahmarket.com/strongest-russian-hookah-tobacco-brands/
 - そのほかは上の表の入手先と同じ。
+
+## 標準価格の出典
+
+国内の販売店の税込価格を2026-12-24に調べたもの。値は`src/brand_templates.rs`の`prices`にある。変えると、標準価格を自分で変えていないブランドすべてに反映される。
+
+| ブランド | 価格 | 出典 |
+|---|---|---|
+| korodo | 50g 900円 | https://www.aslaj.com/view/category/ct124 |
+| Chabacco | 50g 900円（一部1,200円） | https://www.aslaj.com/view/category/ct118 |
+| starline | 50g 1,850円 | https://www.aslaj.com/view/category/ct119 |
+| tombacco | 50g 1,630円 | https://www.aslaj.com/view/category/ct128 |
+| tombacco Black Line | 50g 2,000円 | https://www.aslaj.com/view/category/ct128 |
+| FRU+TAS | 50g 1,800円（店により1,300円から） | https://prtimes.jp/main/html/rd/p/000000004.000098333.html |
+| Al Fakher | 50g 1,550円 | https://www.aslaj.com/view/category/ct17 |
+| Mazaya | 50g 1,350円 | https://shishajapan.net/ |
+| Al Waha | 50g 1,800円 | https://shop.kemuri.site/ , https://www.shisha-mart.com/ |
+| Afzal | 50g 1,750円 | https://www.aslaj.com/view/category/ct105 |
+| Starbuzz | 100g 3,410円（一部3,610円）、250g 8,250円 | https://shop.kemuri.site/view/category/nf_starbuzz100g |
+| Fumari | 50g 1,900円、100g 3,400円 | https://shop.kemuri.site/view/category/nf_fumari100g |
+| Azure | 100g 4,000円、250g 9,000円（在庫切れの古い表示では3,500円） | https://shop.kemuri.site/view/category/nf_azuregoldline100g , https://www.shisha-mart.com/product-list/66 |
+| Trifecta | 100g 3,420円、250g 8,250円 | https://shop.kemuri.site/view/category/nf_trifecta100g |
+| Bang Bang | 50g 1,780円 | https://shop.kemuri.site/view/category/nf_bangbang |
+| Jibiar | 50g 1,750円 | https://shop.kemuri.site/view/category/nf_jibiar |
+| Social Smoke | 50g 1,800円、100g 3,600円、250g 8,750円 | https://shop.kemuri.site/view/category/nf_socialsmoke100g |
+| dozaj | 50g 1,750円 | https://www.aslaj.com/view/category/ct16 |
+| debaj | 50g 1,650円 | https://www.aslaj.com/view/category/ct60 |
+| oduman | 50g 1,750円（一部1,800円） | https://www.shisha-mart.com/ |
+| Golden Layalina | 50g 1,700円 | https://www.aslaj.com/view/category/ct21 |
+| khaleej | 50g 1,700円 | https://www.aslaj.com/view/category/ct109 |
+| royal smokin | 50g 1,750円 | https://www.aslaj.com/view/category/ct81 |
+| Al Fakhamah | 50g 1,800円 | https://www.aslaj.com/view/category/ct100 |
+| LIRRA | 50g 1,650円 | https://www.aslaj.com/view/category/ct94 |
+| MALAKI | 50g 1,850円 | https://www.aslaj.com/view/category/ct86 |
+| DARKSIDE | 100g 4,400円 | https://www.aslaj.com/view/category/ct112 |
+| BlackBurn | 未設定 | 国内の価格は見つからなかった（海外では100gが約20ドル） |
+| DOZAJ BLACK | 100g 4,000円 | https://www.aslaj.com/view/category/ct76 |
+| KISMET | 200g 9,500円 | https://www.aslaj.com/view/category/ct131 |
+| MEZZA | 100g 3,900円 | https://www.aslaj.com/view/category/ct127 |
+| DEUS | 100g 4,400円 | https://www.aslaj.com/view/category/ct126 |
+| KRAKEN | 100g 8,800円 | https://www.aslaj.com/view/category/ct130 |
+| Bonche | 120g 8,800円 | https://www.aslaj.com/view/category/ct125 |
