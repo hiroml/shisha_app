@@ -102,7 +102,6 @@ struct MarkLink {
 }
 
 struct KindFilterLink {
-    value: &'static str,
     label: &'static str,
     href: String,
     selected: bool,
@@ -137,7 +136,6 @@ const SORTS: [(&str, &str, &str); 6] = [
 
 struct KindOption {
     value: &'static str,
-    label: &'static str,
     selected: bool,
 }
 
@@ -281,7 +279,6 @@ pub(super) async fn list(
         .into_iter()
         .map(|k| KindOption {
             value: k.as_str(),
-            label: k.label_ja(),
             selected: selected_kinds.contains(&k.as_str()),
         })
         .collect();
@@ -352,7 +349,6 @@ pub(super) async fn list(
                 format!("&kind={}", urlencoding::encode(&new_kinds.join(",")))
             };
             KindFilterLink {
-                value: kind_str,
                 label: k.label_ja(),
                 href: format!(
                     "{base_url_no_kind}{new_kind_qs}&sort={sort}&dir={}&mark={mark}",
