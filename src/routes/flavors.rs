@@ -336,7 +336,11 @@ pub(super) async fn list(
             let kind_str = k.as_str();
             let is_selected = selected_kinds.contains(&kind_str);
             let new_kinds: Vec<&str> = if is_selected {
-                selected_kinds.iter().copied().filter(|&s| s != kind_str).collect()
+                selected_kinds
+                    .iter()
+                    .copied()
+                    .filter(|&s| s != kind_str)
+                    .collect()
             } else {
                 let mut v = selected_kinds.clone();
                 v.push(kind_str);
