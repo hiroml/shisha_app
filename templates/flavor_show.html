@@ -42,7 +42,7 @@
           {% for label in taste_tag_labels %}{{ label }}{% if !loop.last %}, {% endif %}{% endfor %}
           {% if taste_tag_labels.is_empty() %}未設定{% endif %}
         </p>
-        <p>残量: {{ remaining_percent_rounded }}%{% if let Some(capacity) = capacity_grams_rounded %}（{{ remaining_grams_rounded }}g / {{ capacity }}g）{% endif %}</p>
+        <p>残量: {{ "{:.2}"|format(remaining_percent) }}%{% if let Some(capacity) = capacity_grams_rounded %}（{{ remaining_grams_rounded }}g / {{ capacity }}g）{% endif %}</p>
         {% if viewer.can_edit() %}
         <p>単価:
           {% if let Some(unit) = unit_price %}
@@ -58,7 +58,7 @@
           <div class="stock-scale" aria-hidden="true"><span>0</span><span>50%</span><span>100%</span></div>
           <div class="stock-actions">
             <button type="button" class="button button--secondary" data-stock-step="-1" aria-label="少し減らす">−</button>
-            <output>{{ remaining_percent_rounded }}%</output>
+            <output>{{ "{:.2}"|format(remaining_percent) }}%</output>
             <button type="button" class="button button--secondary" data-stock-step="1" aria-label="少し増やす">＋</button>
             <button class="button" type="submit">残量を更新</button>
           </div>

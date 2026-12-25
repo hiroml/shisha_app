@@ -16,6 +16,19 @@ use axum::{Form, Router};
 use serde::Deserialize;
 use sqlx::AssertSqlSafe;
 
+/// `kind=` または `kind=blonde,dark` のようなコンマ区切り文字列を Vec<String> にデシリアライズする。
+fn kinds_from_str<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let s = String::deserialize(deserializer).unwrap_or_default();
+    if s.is_empty() {
+        Ok(vec![])
+    } else {
+        Ok(s.split(',').map(|k| k.trim().to_string()).collect())
+    }
+}
+
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/flavors", get(list).post(create))
@@ -61,8 +74,8 @@ impl FlavorListItem {
 pub struct FlavorSearchQuery {
     #[serde(default)]
     q: String,
-    #[serde(default)]
-    kind: String,
+    #[serde(default, deserialize_with = "kinds_from_str")]
+    kind: Vec<String>,
     #[serde(default, deserialize_with = "empty_string_as_none")]
     taste_category_id: Option<i64>,
     #[serde(default, deserialize_with = "empty_string_as_none")]
@@ -86,6 +99,12 @@ struct MarkLink {
     label: &'static str,
     href: String,
     active: bool,
+}
+
+struct KindFilterLink {
+    label: &'static str,
+    href: String,
+    selected: bool,
 }
 
 /// 目印での絞り込み。先頭（絞り込みなし）が既定。
@@ -117,7 +136,6 @@ const SORTS: [(&str, &str, &str); 6] = [
 
 struct KindOption {
     value: &'static str,
-    label: &'static str,
     selected: bool,
 }
 
@@ -169,6 +187,9 @@ struct FlavorsListTemplate {
     sort_links: Vec<SortLink>,
     mark: &'static str,
     mark_links: Vec<MarkLink>,
+    kind_links: Vec<KindFilterLink>,
+    kind_clear_href: String,
+    no_kind_filter: bool,
     current_url: String,
     ledgers: Vec<LedgerOption>,
     ledger_switch_redirect: &'static str,
@@ -181,8 +202,21 @@ pub(super) async fn list(
     Query(query): Query<FlavorSearchQuery>,
 ) -> Result<Response, AppError> {
     let like = format!("%{}%", query.q.trim());
-    let kind_filter = query.kind.trim().to_string();
     let q_trim = query.q.trim().to_string();
+
+    // 有効な種類のみ受け付ける（固定値なのでSQL埋め込み安全）。
+    const VALID_KINDS: [&str; 4] = ["blonde", "dark", "cigar", "non_nicotine"];
+    let selected_kinds: Vec<&str> = query
+        .kind
+        .iter()
+        .filter_map(|k| VALID_KINDS.iter().copied().find(|&v| v == k.as_str()))
+        .collect();
+    let kind_clause = if selected_kinds.is_empty() {
+        "1=1".to_string()
+    } else {
+        let quoted: Vec<String> = selected_kinds.iter().map(|k| format!("'{k}'")).collect();
+        format!("f.flavor_kind IN ({})", quoted.join(","))
+    };
 
     let (mark, _) = MARKS
         .into_iter()
@@ -195,7 +229,17 @@ pub(super) async fn list(
     let descending = query.dir == "desc";
     let dir = if descending { "DESC" } else { "ASC" };
 
-    // 埋め込むのは`SORTS`と`dir`の固定文字列だけ。値がないもの（系統なし）は、昇順でも降順でも最後に並べる。
+    // ブランド順はブランドの種別（ブロンド→ダーク→シガー→ノンニコチン）→ブランド名 で並べる。
+    let order_by = if sort == "brand" {
+        format!(
+            "CASE b.primary_kind WHEN 'blonde' THEN 1 WHEN 'dark' THEN 2 WHEN 'cigar' THEN 3 ELSE 4 END {dir}, \
+             b.name COLLATE NOCASE {dir}, f.name COLLATE NOCASE, f.id"
+        )
+    } else {
+        format!("{column} {dir} NULLS LAST, f.name COLLATE NOCASE, f.id")
+    };
+
+    // 埋め込むのは固定文字列（`SORTS`・`dir`・`kind_clause`）のみ。
     let sql = format!(
         "SELECT f.id, f.name, f.box_image_path, f.flavor_kind, f.remaining_percent, f.mark, b.name AS brand_name,
                 (SELECT GROUP_CONCAT(name, '・') FROM (
@@ -206,12 +250,12 @@ pub(super) async fn list(
          JOIN brands b ON b.id = f.brand_id
          WHERE f.ledger_id = ?
            AND (? = '' OR f.name LIKE ? OR b.name LIKE ? OR (? AND f.notes LIKE ?) OR f.reading LIKE ? OR b.reading LIKE ?)
-           AND (? = '' OR f.flavor_kind = ?)
+           AND {kind_clause}
            AND (? IS NULL OR f.brand_id = ?)
            AND (? IS NULL OR EXISTS (
                  SELECT 1 FROM flavor_taste_categories ftc WHERE ftc.flavor_id = f.id AND ftc.taste_category_id = ?))
            AND CASE ? WHEN '' THEN 1 WHEN 'none' THEN f.mark = '' ELSE f.mark = ? END
-         ORDER BY {column} {dir} NULLS LAST, f.name COLLATE NOCASE, f.id"
+         ORDER BY {order_by}"
     );
     let flavors = sqlx::query_as::<_, FlavorListItem>(AssertSqlSafe(sql))
         .bind(viewer.ledger.id)
@@ -222,8 +266,6 @@ pub(super) async fn list(
         .bind(&like)
         .bind(&like)
         .bind(&like)
-        .bind(&kind_filter)
-        .bind(&kind_filter)
         .bind(query.brand_id)
         .bind(query.brand_id)
         .bind(query.taste_category_id)
@@ -237,8 +279,7 @@ pub(super) async fn list(
         .into_iter()
         .map(|k| KindOption {
             value: k.as_str(),
-            label: k.label_ja(),
-            selected: kind_filter == k.as_str(),
+            selected: selected_kinds.contains(&k.as_str()),
         })
         .collect();
 
@@ -267,13 +308,56 @@ pub(super) async fn list(
     .collect();
 
     let id_text = |id: Option<i64>| id.map(|v| v.to_string()).unwrap_or_default();
-    let base_url = format!(
-        "{}&kind={}&taste_category_id={}&brand_id={}",
+    // kind パラメータを含まないベースURL（種類フィルターリンク構築用）。
+    let base_url_no_kind = format!(
+        "{}&taste_category_id={}&brand_id={}",
         viewer.filter_url("/flavors", "q", &query.q),
-        urlencoding::encode(&kind_filter),
         id_text(query.taste_category_id),
         id_text(query.brand_id),
     );
+    // コンマ区切りで kind=blonde,dark のように渡す。
+    let kind_param = selected_kinds.join(",");
+    let kinds_qs = if kind_param.is_empty() {
+        String::new()
+    } else {
+        format!("&kind={}", urlencoding::encode(&kind_param))
+    };
+    let base_url = format!("{base_url_no_kind}{kinds_qs}");
+    let kind_clear_href = format!(
+        "{base_url_no_kind}&sort={sort}&dir={}&mark={mark}",
+        dir.to_lowercase()
+    );
+    let kind_links = FlavorKind::all()
+        .into_iter()
+        .map(|k| {
+            let kind_str = k.as_str();
+            let is_selected = selected_kinds.contains(&kind_str);
+            let new_kinds: Vec<&str> = if is_selected {
+                selected_kinds
+                    .iter()
+                    .copied()
+                    .filter(|&s| s != kind_str)
+                    .collect()
+            } else {
+                let mut v = selected_kinds.clone();
+                v.push(kind_str);
+                v
+            };
+            let new_kind_qs = if new_kinds.is_empty() {
+                String::new()
+            } else {
+                format!("&kind={}", urlencoding::encode(&new_kinds.join(",")))
+            };
+            KindFilterLink {
+                label: k.label_ja(),
+                href: format!(
+                    "{base_url_no_kind}{new_kind_qs}&sort={sort}&dir={}&mark={mark}",
+                    dir.to_lowercase()
+                ),
+                selected: is_selected,
+            }
+        })
+        .collect();
     let mark_links = MARKS
         .into_iter()
         .map(|(value, label)| MarkLink {
@@ -308,6 +392,9 @@ pub(super) async fn list(
     Ok(FlavorsListTemplate {
         mark,
         mark_links,
+        kind_links,
+        kind_clear_href,
+        no_kind_filter: selected_kinds.is_empty(),
         current_url: uri.to_string(),
         sort,
         descending,

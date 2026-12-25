@@ -19,18 +19,10 @@
     <input type="hidden" name="mark" value="{{ mark }}">
     <input type="hidden" name="sort" value="{{ sort }}">
     <input type="hidden" name="dir" value="{% if descending %}desc{% else %}asc{% endif %}">
+    {% for opt in kind_options %}{% if opt.selected %}<input type="hidden" name="kind" value="{{ opt.value }}">{% endif %}{% endfor %}
     <label>
       フリーワード
       <input type="text" name="q" value="{{ q }}" placeholder="フレーバー名・ブランド名・メモ">
-    </label>
-    <label>
-      種類
-      <select name="kind">
-        <option value="">すべて</option>
-        {% for opt in kind_options %}
-        <option value="{{ opt.value }}" {% if opt.selected %}selected{% endif %}>{{ opt.label }}</option>
-        {% endfor %}
-      </select>
     </label>
     <label>
       味の系統
@@ -52,6 +44,13 @@
     </label>
     <button class="button" type="submit">検索</button>
   </form>
+  <nav class="sort-bar kind-filter-bar" aria-label="種類で絞り込む">
+    <span class="sort-bar-label">種類</span>
+    <a class="sort-option {% if no_kind_filter %}active{% endif %}" href="{{ kind_clear_href }}">すべて</a>
+    {% for link in kind_links %}
+    <a class="sort-option {% if link.selected %}active{% endif %}" href="{{ link.href }}" {% if link.selected %}aria-pressed="true"{% endif %}>{{ link.label }}</a>
+    {% endfor %}
+  </nav>
   <nav class="sort-bar mark-bar" aria-label="目印で絞り込む">
     {% for link in mark_links %}
     <a class="sort-option {% if link.active %}active{% endif %}" href="{{ link.href }}" {% if link.active %}aria-current="true"{% endif %}>{% if link.value == "favorite" %}★ {% else if link.value == "dislike" %}{% include "_dislike_icon.html" %}{% endif %}{{ link.label }}</a>
