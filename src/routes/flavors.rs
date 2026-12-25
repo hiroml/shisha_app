@@ -16,6 +16,19 @@ use axum::{Form, Router};
 use serde::Deserialize;
 use sqlx::AssertSqlSafe;
 
+/// `kind=` または `kind=blonde,dark` のようなコンマ区切り文字列を Vec<String> にデシリアライズする。
+fn kinds_from_str<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let s = String::deserialize(deserializer).unwrap_or_default();
+    if s.is_empty() {
+        Ok(vec![])
+    } else {
+        Ok(s.split(',').map(|k| k.trim().to_string()).collect())
+    }
+}
+
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/flavors", get(list).post(create))
@@ -61,7 +74,7 @@ impl FlavorListItem {
 pub struct FlavorSearchQuery {
     #[serde(default)]
     q: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "kinds_from_str")]
     kind: Vec<String>,
     #[serde(default, deserialize_with = "empty_string_as_none")]
     taste_category_id: Option<i64>,
@@ -305,10 +318,13 @@ pub(super) async fn list(
         id_text(query.taste_category_id),
         id_text(query.brand_id),
     );
-    let kinds_qs: String = selected_kinds
-        .iter()
-        .map(|k| format!("&kind={k}"))
-        .collect();
+    // コンマ区切りで kind=blonde,dark のように渡す。
+    let kind_param = selected_kinds.join(",");
+    let kinds_qs = if kind_param.is_empty() {
+        String::new()
+    } else {
+        format!("&kind={}", urlencoding::encode(&kind_param))
+    };
     let base_url = format!("{base_url_no_kind}{kinds_qs}");
     let kind_clear_href = format!(
         "{base_url_no_kind}&sort={sort}&dir={}&mark={mark}",
@@ -319,20 +335,23 @@ pub(super) async fn list(
         .map(|k| {
             let kind_str = k.as_str();
             let is_selected = selected_kinds.contains(&kind_str);
-            let new_kinds_qs: String = if is_selected {
-                selected_kinds
-                    .iter()
-                    .filter(|&&s| s != kind_str)
-                    .map(|s| format!("&kind={s}"))
-                    .collect()
+            let new_kinds: Vec<&str> = if is_selected {
+                selected_kinds.iter().copied().filter(|&s| s != kind_str).collect()
             } else {
-                format!("{kinds_qs}&kind={kind_str}")
+                let mut v = selected_kinds.clone();
+                v.push(kind_str);
+                v
+            };
+            let new_kind_qs = if new_kinds.is_empty() {
+                String::new()
+            } else {
+                format!("&kind={}", urlencoding::encode(&new_kinds.join(",")))
             };
             KindFilterLink {
                 value: kind_str,
                 label: k.label_ja(),
                 href: format!(
-                    "{base_url_no_kind}{new_kinds_qs}&sort={sort}&dir={}&mark={mark}",
+                    "{base_url_no_kind}{new_kind_qs}&sort={sort}&dir={}&mark={mark}",
                     dir.to_lowercase()
                 ),
                 selected: is_selected,
