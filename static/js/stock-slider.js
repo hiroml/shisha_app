@@ -9,7 +9,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const band = percent >= 50 ? "high" : percent >= 20 ? "mid" : "low";
       slider.className = "stock-slider battery--" + band;
       slider.style.setProperty("--fill", percent + "%");
-      const label = Math.round(percent) + "%";
+      const label = (Math.round(percent * 100) / 100).toFixed(2) + "%";
       output.textContent = capacity
         ? "約" + Math.round((capacity * percent) / 100) + "g / " + capacity + "g（" + label + "）"
         : label;

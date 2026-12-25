@@ -41,7 +41,7 @@
             <span class="mix-row-name">{{ s.name }}<span class="card-meta">{{ s.brand_name }}</span></span>
             <input type="hidden" name="flavor_ids" value="{{ s.id }}">
             <label><input type="number" name="ratio_{{ s.id }}" value="{{ s.ratio }}" min="0.1" max="100" step="any" inputmode="decimal" data-ratio aria-label="{{ s.name }}の割合">%</label>
-            <label><input type="number" name="grams_{{ s.id }}" value="{{ s.grams }}" min="0.1" step="any" inputmode="decimal" data-grams aria-label="{{ s.name }}の使用量">g</label>
+            <label><input type="number" name="grams_{{ s.id }}" value="{{ s.grams }}" min="1" step="1" inputmode="numeric" data-grams aria-label="{{ s.name }}の使用量">g</label>
             <button type="button" class="button button--danger button--small" data-remove aria-label="{{ s.name }}を外す">✕</button>
           </div>
           {% endfor %}
@@ -87,7 +87,7 @@
       <span class="mix-row-name"></span>
       <input type="hidden" name="flavor_ids">
       <label><input type="number" min="0.1" max="100" step="any" inputmode="decimal" data-ratio>%</label>
-      <label><input type="number" min="0.1" step="any" inputmode="decimal" data-grams>g</label>
+      <label><input type="number" min="1" step="1" inputmode="numeric" data-grams>g</label>
       <button type="button" class="button button--danger button--small" data-remove>✕</button>
     </div>
   </template>

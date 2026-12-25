@@ -1793,6 +1793,16 @@ button.dislike-button.active:hover {
   width: fit-content;
   margin-bottom: 1rem;
 }
+.kind-filter-bar {
+  position: sticky;
+  top: 4rem;
+  z-index: 9;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+  padding: 0.4rem 0;
+  margin-bottom: 1rem;
+  width: 100%;
+}
 
 /* --- 原価 --- */
 .cost-panel {
