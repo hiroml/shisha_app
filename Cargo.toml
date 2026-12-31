@@ -14,7 +14,7 @@ tower-http = { version = "0.5", features = ["fs", "set-header", "trace"] }
 tower-sessions = "0.15"
 tower-sessions-sqlx-store = { version = "0.16", features = ["sqlite"] }
 argon2 = { version = "0.5", features = ["std"] }
-base64 = "0.22"
+base64 = "0.23"
 sha2 = "0.11"
 ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
 time = "0.3"
